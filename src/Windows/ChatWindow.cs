@@ -545,7 +545,11 @@ sealed class ChatWindow : Window
                 Native.Restore(hwnd);
                 WindowState = WindowState.Normal;
             }
-            if (appearing) PlaceRegular();
+            if (appearing)
+            {
+                WindowState = WindowState.Normal;   // always open at normal size, even if last closed while maximized
+                PlaceRegular();
+            }
         }
         else if (Docked is null)
         {
