@@ -197,7 +197,9 @@ static class Native
     // 8.
     public static void Bare(Window w, bool regular = false)
     {
-        w.WindowStyle = WindowStyle.None;
+        // A regular window keeps the standard frame so Windows manages maximize and restore natively. His card is
+        // borderless so its drop shadow and rounded corners draw see-through.
+        w.WindowStyle = regular ? WindowStyle.SingleBorderWindow : WindowStyle.None;
         w.AllowsTransparency = !regular;
         w.Background = regular ? Brushes.White : Brushes.Transparent;
         w.ResizeMode = ResizeMode.NoResize;
