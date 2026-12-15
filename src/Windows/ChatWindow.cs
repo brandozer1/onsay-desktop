@@ -1,28 +1,27 @@
-// ChatWindow.cs - the card that opens beside him, or docked along a side of his screen: signing in, your to-dos, or one
-// to-do open, and the look every window shares. It only draws: each to-do is kept by the app (ToDos.cs) and asked of Onsay
-// through this computer's port (Core.cs), and what comes back is shown here. The list is a to-do list that does what you say: the box at the bottom adds one, each row says how far
-// it has got, and Not quite on a done one makes a new one that follows it up. Opening one shows its whole conversation,
-// and the box there replies to it. Its X closes it, and so do he (his back has an X while it is open) and Esc. While he
-// works his steps show as they happen, folded under one line once he answers. It sits beside him and moves with him, or docked to the left,
-// right or bottom of his screen, which keeps that strip so windows make room, the way a browser's developer tools dock.
-// Its top bar dragged carries him and the card, and dropped on a side of the screen docks it there.
+// ChatWindow.cs - the chat card: signing in, your to-dos, or one task open, and the look every window shares. It only
+// draws: each task is kept by the app (TaskList.cs) and asked of Onsay over this computer's link (Link.cs), and what
+// comes back is shown here. The list is a to-do list that does what you say: the box at the bottom adds one, each row says
+// how far it has got, and Not quite on a done one makes a new one that follows it up. Opening one shows its whole
+// conversation, and the box there replies to it. Its X closes it, and so do he and Esc. While he works his steps show as
+// they happen, folded under one line once he answers. The layout button picks where it sits: beside him, docked left,
+// bottom or right, or in a normal resizable window of its own. Its header moves the card in a normal window, or carries
+// him when it sits beside him.
 //
-// 1.  Open(body, monitor, focus)          opens, or follows him, next to his body rect in pixels, growing out of him, or
-//                                         in its strip when docked
+// 1.  Open(body, monitor, focus)          opens, or follows him, next to his body rect in pixels, growing out of him,
+//                                         in its strip when docked, or in its saved normal window
 //     Spot(body, monitor)                 where it goes beside him, for him to move both in one go
 //     Pin(), Strip(edge, monitor, scale)  docked, the strip of the screen it keeps, asked of Windows
-//     Sit(edge), Dress()                  where it sits, null beside him, and its look for that
+//     Layout(edge, regular), Dress()     where it sits: beside him, docked or a normal window, and its look
 //     Resize()                            the docked card's inner edge dragged
 //     Grab, Carry, LetGo, Preview         its top bar dragged, carrying him, and the strip it would dock to
 // 2.  Dismiss()                           puts the card away, shrinking back into him, and finishes anything half said
-// 3.  Stop()                              Stop, or Alt+Shift+O from any thread: the port starts again, which ends
-//                                         whatever it was doing
-// 4.  SignInBox(done, centre), SignOut()  adding this computer on onsay.dev, the same box here, in setting him up and in
-//                                         Settings, and signing out from there
-// 5.  Refresh(), Page()                   this computer's status (Core.cs), and the page that fits it: sign in, the list,
+// 3.  Stop()                              Stop, or Alt+Shift+O from any thread: stops what he is doing
+// 4.  SignInBox(done, centre), SignOut()  signing in, signing up or using an instance key (Account.cs), the same box here,
+//                                         in setting him up and in Settings, and signing out from there
+// 5.  Refresh(), Page()                   this computer's status (Account.cs), and the page that fits it: sign in, the list,
 //                                         or one to-do open
 // 6.  Send(), Add(text), Ask(text)        the box: a new to-do from the list, or a reply to the one open, followed as it
-//                                         runs, and his answer or his questions
+//                                         runs, and his answer
 //     List(), Rows(), Item(item)          every to-do, asked every second, each a row of one height, and Fix(item),
 //                                         Not quite on one
 //     Load(id), Follow(...)               one to-do open, its whole conversation, and what it does as it runs
@@ -32,14 +31,12 @@
 // 8.  Tell(text)                          a line across the top, like "Copied the chat."
 // 9.  Say(text), Yours(text), His()       his line spoken by the face in the header, drawn as Markdown, and the rows
 //                                         of the conversation
-// 10. Questions(list, send)               his questions back, each picked or typed, answered together with one Send
-//     Poll(), Asked(waiting)              a lingo's questions (chat.ask), asked for every second, each a card here
-//     Lingo(kind, text)                   a lingo's own: what it says (chat.say) and a step it shows (chat.step)
-//     Steps(), AddStep(...), Fold(...)    a message's steps as it runs, each a line, nested ones indented, then folded
+// 10. Steps(), AddStep(...), Fold(...)    a message's steps as it runs, each a line, nested ones indented, then folded
 // 11. Clear()                             back to the list, nothing open
 // 12. Menu(), SitMenu()                   the header's menu: Copy chat, from the session, and Settings, and
-//                                         where the chat sits, as four small pictures of a screen. Pop is a menu, Row its row
-// 13. The look every window shares        Brand, the colour tokens and the fonts, Hex, and the pieces: Lifted, Button,
+//                                         where the chat sits, as five small pictures of a screen. Pop is a menu, Row its row
+// 13. The normal window                   its own size and place, the header's move and resize, and the window buttons
+// 14. The look every window shares        Brand, the colour tokens and the fonts, Hex, and the pieces: Lifted, Button,
 //                                         Paragraph, Label, Note, Toggle, Switch, Selectable, Right, ScaleBoth, Shown,
 //                                         Hover, the Menus of a right click and the Thin scrollbar
 using System.Net.Http;
@@ -53,6 +50,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Onsay.Character;
 using static Onsay.Desktop.Native;
@@ -68,14 +66,17 @@ sealed class ChatWindow : Window
     const double Wide = 420;             // the card's size beside him, in DIPs
     const double Tall = 600;
     const double Near = 28;              // how close to a side of the screen its top bar is dropped to dock there, in DIPs
-    const double Column = 760;           // the widest the words get, docked along the bottom, so lines stay easy to read
+    const double Column = 760;           // the widest the words get when they are kept narrow, in DIPs
+    const double Header = 52;            // the header that acts as a normal window's caption, in DIPs
+    const double RegularWide = 900;      // a normal window's first size, in DIPs
+    const double RegularTall = 700;
+    const double RegularMinWide = 620;
+    const double RegularMinTall = 480;
     // Glyphs from Icons.
     const string BackIcon = "";
     const string CloseIcon = "";
     const string DoneIcon = "";
     const string WorkingIcon = "";
-    const string AskingIcon = "";
-    const string WaitingIcon = "";
     const string RedoIcon = "";
     const string MoreIcon = "";
     const string SendIcon = "";
@@ -83,6 +84,9 @@ sealed class ChatWindow : Window
     const string OpenIcon = "";
     const string FoldedIcon = "";
     const string ShowIcon = "";   // an eye
+    const string MinimizeIcon = "\uE921";
+    const string MaximizeIcon = "\uE922";
+    const string RestoreIcon = "\uE923";
 
     ////////// STATE //////////
 
@@ -96,8 +100,8 @@ sealed class ChatWindow : Window
     // The pages. Only one shows at a time, see Page.
     readonly FrameworkElement signInPage;
     readonly ScrollViewer listPage = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    readonly StackPanel listContent = new();
     readonly StackPanel listRows = new();
-    readonly StackPanel asksPanel = new();       // a lingo's own questions, while the list shows
     readonly FrameworkElement empty;             // the greeting, while there are no to-dos yet
     readonly ScrollViewer chatPage = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly StackPanel lines = new() { Margin = new Thickness(18, 16, 18, 6), MaxWidth = Column };
@@ -115,6 +119,8 @@ sealed class ChatWindow : Window
     readonly Border fixingChip;                  // over the box while the next to-do follows one up
     readonly TextBlock fixingText = new() { FontSize = 12, Foreground = Ink2, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly Border send;
+    readonly Border minimize;                    // a normal window's own buttons, in the same header
+    readonly Border maximize;
     readonly TextBlock sendGlyph = new() { Text = SendIcon, FontFamily = Icons, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly Border showWork;                    // Use desktop: on the list for the next to-do, in one for that one
     readonly TextBlock showWorkGlyph = new() { Text = ShowIcon, FontFamily = Icons, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -135,11 +141,10 @@ sealed class ChatWindow : Window
     };
     readonly TextBlock hint = new() { FontSize = 14, Foreground = Ink4, IsHitTestVisible = false, Margin = new Thickness(2, 0, 0, 0) };
 
-    // This computer's status (Core.cs): {signed_in, connected, handle, device, key}. Null until it
+    // This computer's status (Account.cs): {signed_in, connected, handle, device, key}. Null until it
     // first answers.
     JsonObject? status;
-    bool refreshing;
-    string? session;                             // the to-do open, its session (ToDos.cs), or null for the list
+    string? session;                             // the to-do open, its session (TaskList.cs), or null for the list
     int chat;                                    // which page this is, so an answer to one left behind is dropped
     bool waiting;                                // a reply to the one open is out
     JsonArray items = new();                     // every to-do as /onsay/sessions last gave them, the newest first
@@ -152,9 +157,10 @@ sealed class ChatWindow : Window
     bool stopping;                               // Stop was pressed while it was
     bool greeted;
     bool following = true;                       // the chat keeps to its bottom as new lines come
+    JsonObject? openQuestion;                    // the question Onsay has put to the person on the one open, if any
+    Border? questionBlock;                       // it on the card, taken away once answered
     DateTime doingSince;                         // when what he is doing now started, for the bar's timer
     (RichTextBox row, string text)? speaking;
-    CancellationTokenSource? signing;            // a sign in waiting on the browser
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
     // Each message's steps: its block in the chat, the line it folds under, its lines, how many and how long it took.
     sealed class StepList
@@ -167,16 +173,14 @@ sealed class ChatWindow : Window
         public double Ms;
     }
     readonly List<StepList> stepLists = new();
-    // The cards of the questions a lingo waits on, by their id in the lingo client (chat.ask).
-    readonly Dictionary<double, Border> lingoCards = new();
-    // A prompt is waited for as long as it works: each of its calls ends within 10 minutes on the floor, its steps
-    // show meanwhile, and Stop ends it.
-    static readonly HttpClient Http = new(new ToDos.Local()) { Timeout = Timeout.InfiniteTimeSpan };
+    // A prompt is waited for as long as it works: its steps show meanwhile, and Stop ends it.
+    static readonly HttpClient Http = new(new TaskList.LocalRequests()) { Timeout = Timeout.InfiniteTimeSpan };
 
     public bool Busy => waiting;                    // a message sent from here is being answered
+    public bool Minimized => WindowState == WindowState.Minimized;   // a normal window put away, still open
 
-    /* Whether nothing is happening that a restart would cut short, so an update may go in: the card put away, which a
-       lingo's question opens, and no to-do working, as ToDos.cs lists them. Not knowing counts as busy. */
+    /* Whether nothing is happening that a restart would cut short, so an update may go in: the card put away, and no
+       to-do working, as TaskList.cs lists them. Not knowing counts as busy. */
     public async Task<bool> Idle()
     {
         if (Showing || waiting) return false;
@@ -199,10 +203,13 @@ sealed class ChatWindow : Window
     readonly Border drop;                           // the offset shadow under the card
     readonly Border grip;                           // the docked card's inner edge, dragged to make it wider or taller
     readonly ScaleTransform zoom = new(1, 1);
-    readonly IntPtr hwnd;
+    IntPtr hwnd;                                    // the current handle, which Windows may replace when taskbar use changes
+    IntPtr hooked;
     Side? side;                                     // where it sits beside him while open, kept so it never flips
-    public Side? SideNow => Showing && Docked is null ? side : null;   // so a card beside him keeps clear of it
-    public Edge? Docked => settings.Docked;         // the side of his screen it is docked along, or null beside him
+    public bool Regular => settings.Regular;        // its own resizable window, not his card
+    public Side? SideNow => Showing && Docked is null && !Regular ? side : null;   // so a card beside him keeps clear of it
+    internal bool FollowsHim => Showing && Docked is null && !Regular;
+    public Edge? Docked => Regular ? null : settings.Docked;   // the side of his screen it is docked along, or null
     double DockSize => settings.DockSize ?? (Docked == Edge.Bottom ? 320 : Wide);
     RECT? pinned;                                   // the strip last asked of Windows, so asking the same again is skipped
     bool closing;                                   // fading out, and hidden once it has
@@ -221,6 +228,8 @@ sealed class ChatWindow : Window
         this.setOpen = setOpen;
         this.him = him;
         Native.Bare(this);
+        Native.WindowMode(this, settings.Regular, Header);
+        Title = "Onsay";
         Width = Wide + Shadow * 2;
         Height = Tall + Shadow * 2;
         FontFamily = Ui;
@@ -238,11 +247,19 @@ sealed class ChatWindow : Window
         sit = Button(SitIcon, Kind.Icon, () => SitMenu(sit), "Where the chat sits");
         Border more = null!;
         more = Button(MoreIcon, Kind.Icon, () => Menu(more), "More");
+        minimize = Button(MinimizeIcon, Kind.Icon, () => WindowState = WindowState.Minimized, "Minimize");
+        maximize = Button(MaximizeIcon, Kind.Icon, () => ToggleMaximized(), "Maximize");
+        minimize.Visibility = Visibility.Collapsed;
+        maximize.Visibility = Visibility.Collapsed;
         var close = Button(CloseIcon, Kind.Icon, () => setOpen(false), "Close (Esc)");
         var header = new DockPanel { Margin = new Thickness(12, 10, 8, 10), Background = Brushes.Transparent };
-        header.Children.Add(Right(close));
-        header.Children.Add(Right(more));
-        header.Children.Add(Right(sit));
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        buttons.Children.Add(sit);
+        buttons.Children.Add(more);
+        buttons.Children.Add(minimize);
+        buttons.Children.Add(maximize);
+        buttons.Children.Add(close);
+        header.Children.Add(Right(buttons));
         header.Children.Add(back);
         header.Children.Add(face);
         header.Children.Add(new StackPanel
@@ -250,10 +267,13 @@ sealed class ChatWindow : Window
             Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             Children = { new TextBlock { Text = "Onsay", FontFamily = Display, FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Ink }, subtitle },
         });
-        header.MouseLeftButtonDown += (_, _) => Grab(header);
-        header.MouseMove += (_, _) => Carry();
-        header.MouseLeftButtonUp += (_, _) => LetGo(header);
-        header.LostMouseCapture += (_, _) => LetGo(header);
+        // In a normal window the header is the caption Windows drags. These buttons still take their clicks.
+        foreach (var b in new UIElement[] { buttons, close, maximize, minimize, more, sit, back })
+            WindowChrome.SetIsHitTestVisibleInChrome(b, true);
+        header.MouseLeftButtonDown += (_, _) => { if (!Regular) Grab(header); };
+        header.MouseMove += (_, _) => { if (!Regular) Carry(); };
+        header.MouseLeftButtonUp += (_, _) => { if (!Regular) LetGo(header); };
+        header.LostMouseCapture += (_, _) => { if (!Regular) LetGo(header); };
         banner.Child = bannerText;
 
         // The sign in page.
@@ -268,7 +288,7 @@ sealed class ChatWindow : Window
             },
         };
 
-        // The list: a lingo's own questions, then every to-do, the newest at the top. With none yet, a greeting.
+        // The list: every to-do, the newest at the top. With none yet, a greeting.
         empty = new StackPanel
         {
             Margin = new Thickness(10, 18, 10, 12),
@@ -280,7 +300,11 @@ sealed class ChatWindow : Window
         };
         readyDot.VerticalAlignment = VerticalAlignment.Top;
         readyDot.Margin = new Thickness(0, 6, 8, 0);
-        listPage.Content = new StackPanel { Margin = new Thickness(8, 4, 8, 6), MaxWidth = Column, Children = { empty, asksPanel, listRows } };
+        listContent.Margin = new Thickness(8, 4, 8, 6);
+        listContent.MaxWidth = Column;
+        listContent.Children.Add(empty);
+        listContent.Children.Add(listRows);
+        listPage.Content = listContent;
 
         // The chat page follows new content only while you are at the bottom, so scrolling up to read stays put.
         chatPage.Content = lines;
@@ -396,6 +420,13 @@ sealed class ChatWindow : Window
         whole = new Grid { Children = { drop, card, grip }, RenderTransform = zoom };
         Content = whole;
         Dress();
+        LocationChanged += (_, _) => SaveRegularBounds();
+        SizeChanged += (_, _) => SaveRegularBounds();
+        StateChanged += (_, _) =>
+        {
+            ShowMaximizeGlyph();
+            SaveRegularBounds();
+        };
 
         PreviewKeyDown += (_, e) =>
         {
@@ -413,16 +444,11 @@ sealed class ChatWindow : Window
         Closed += (_, _) => Native.Unreserve(hwnd);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Native.Unreserve(hwnd);
         Resources.MergedDictionaries.Add(Thin);
-        hwnd = new WindowInteropHelper(this).EnsureHandle();
-        // Something else moved the strips about, like the taskbar or a screen: its strip is worked out again.
-        HwndSource.FromHwnd(hwnd).AddHook((IntPtr window, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
-        {
-            bool moved = (msg == (int)Native.StripMoved && (int)wParam == 1) || msg == Native.WM_DISPLAYCHANGE;
-            if (moved && Showing) Dispatcher.BeginInvoke(Pin);
-            return IntPtr.Zero;
-        });
+        SourceInitialized += (_, _) => Hook();
+        Hook();
         Page();
-        Core.Start();
+        Account.Changed += () => Dispatcher.BeginInvoke(Refresh);
+        Link.ConnectionChanged += () => Dispatcher.BeginInvoke(Refresh);
         // Whether this computer is signed in and connected, asked again every few seconds while the card shows.
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         look.Tick += (_, _) =>
@@ -488,13 +514,40 @@ sealed class ChatWindow : Window
 
     ////////// 1-3. OPEN, CLOSE, WHERE IT SITS, STOP //////////
 
+    /* The handle can change when Windows gives a normal window its taskbar presence. Keep the hook on the current one. */
+    void Hook()
+    {
+        var now = new WindowInteropHelper(this).EnsureHandle();
+        if (now == hooked) return;
+        hwnd = now;
+        hooked = now;
+        HwndSource.FromHwnd(hwnd)?.AddHook(OnNative);
+    }
+
+    IntPtr OnNative(IntPtr window, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        bool moved = (msg == (int)Native.StripMoved && (int)wParam == 1) || msg == Native.WM_DISPLAYCHANGE;
+        if (moved && Showing) Dispatcher.BeginInvoke(Pin);
+        return IntPtr.Zero;
+    }
+
     /* 1. focus false shows it without taking the keyboard, as when he comes back from using the computer. It is put where it
           belongs before it shows, so it never draws a frame where it last was, and then grows out of him. Docked, it takes
           its strip of the screen as it shows. */
     public void Open(RECT body, MONITORINFO monitor, bool focus)
     {
+        Hook();
         bool appearing = !Showing;
-        if (Docked is null)
+        if (Regular)
+        {
+            if (Minimized)
+            {
+                Native.Restore(hwnd);
+                WindowState = WindowState.Normal;
+            }
+            if (appearing) PlaceRegular();
+        }
+        else if (Docked is null)
         {
             var (_, p) = Spot(body, monitor);
             double scale = Native.ScaleAt(monitor.rcMonitor.Center);
@@ -541,6 +594,60 @@ sealed class ChatWindow : Window
         return (hwnd, p);
     }
 
+    ////////// 13. THE NORMAL WINDOW //////////
+
+    // 13. A normal window opens at the size and place it was last left, or centred on him, never off his screen.
+    void PlaceRegular()
+    {
+        var centre = him.BodyRect().Center;
+        var work = Native.MonitorAt(centre, Native.MONITOR_DEFAULTTONEAREST).rcWork;
+        double scale = Native.ScaleAt(centre);
+        double width = Math.Min(settings.WindowWidth ?? RegularWide, work.Width / scale - 40);
+        double height = Math.Min(settings.WindowHeight ?? RegularTall, work.Height / scale - 40);
+        Width = Math.Max(RegularMinWide, width);
+        Height = Math.Max(RegularMinTall, height);
+        double x = settings.WindowLeft ?? (work.Left + (work.Width - Width * scale) / 2) / scale;
+        double y = settings.WindowTop ?? (work.Top + (work.Height - Height * scale) / 2) / scale;
+        double left = work.Left / scale;
+        double top = work.Top / scale;
+        Left = Compat.Clamp(x, left, Math.Max(left, (work.Right - Width * scale) / scale));
+        Top = Compat.Clamp(y, top, Math.Max(top, (work.Bottom - Height * scale) / scale));
+    }
+
+    // 13. Clicking him while a normal window is open brings it forward instead of closing it.
+    public void FocusWindow()
+    {
+        if (Minimized)
+        {
+            Native.Restore(hwnd);
+            WindowState = WindowState.Normal;
+        }
+        Show();
+        Activate();
+        box.Focus();
+    }
+
+    // 13. Its place and size are kept only while it is a normal window and not minimized.
+    void SaveRegularBounds()
+    {
+        if (!Regular || !Showing || WindowState != WindowState.Normal) return;
+        settings.WindowLeft = Left;
+        settings.WindowTop = Top;
+        settings.WindowWidth = Width;
+        settings.WindowHeight = Height;
+        settings.Save();
+    }
+
+    // 13. The window's own maximize button, with the same glyph saying what it will do next.
+    void ToggleMaximized() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    void ShowMaximizeGlyph()
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        ((TextBlock)maximize.Child).Text = maximized ? RestoreIcon : MaximizeIcon;
+        maximize.ToolTip = maximized ? "Restore" : "Maximize";
+    }
+
     /* 1. Docked, its strip: the whole height of the side of his screen, or its whole width at the bottom, kept by Windows
           so other windows make room, on the screen he is on. */
     void Pin()
@@ -571,47 +678,72 @@ sealed class ChatWindow : Window
         };
     }
 
-    /* 1. Where the card sits: null beside him, moving with him, or docked along a side of his screen. Kept for next time,
-          and the card moves there at once if it shows. */
-    void Sit(Edge? edge)
+    /* 1. Where the chat sits: beside him, docked along a side of his screen, or in a normal window. Kept for next time,
+          and moved there at once if it shows. A normal window stops following him and gives up any strip it kept. */
+    void Sit(Edge? edge) => Layout(edge, regular: false);
+
+    void Layout(Edge? edge, bool regular)
     {
-        if (edge == Docked) return;
+        bool wasDocked = settings.Docked is not null;
+        if (settings.Regular == regular && settings.Docked == edge) return;
+        if (wasDocked) Native.Unreserve(hwnd);
+        settings.Regular = regular;
         settings.Docked = edge;
         settings.Save();
-        Dress();
-        if (!Showing) return;
-        if (edge is not null)
-        {
-            Pin();
-            return;
-        }
-        Native.Unreserve(hwnd);
+        Native.WindowMode(this, regular, Header);
+        Hook();
+        WindowState = WindowState.Normal;
         pinned = null;
         side = null;
-        Width = Wide + Shadow * 2;
-        Height = Tall + Shadow * 2;
-        var body = him.BodyRect();
-        var (_, p) = Spot(body, Native.MonitorAt(body.Center, Native.MONITOR_DEFAULTTONEAREST));
-        Native.Place(hwnd, p);
+        if (regular)
+        {
+            if (Showing) PlaceRegular();
+        }
+        else if (Showing)
+        {
+            if (edge is not null)
+            {
+                Pin();
+            }
+            else
+            {
+                Width = Wide + Shadow * 2;
+                Height = Tall + Shadow * 2;
+                var body = him.BodyRect();
+                var (_, p) = Spot(body, Native.MonitorAt(body.Center, Native.MONITOR_DEFAULTTONEAREST));
+                Native.Place(hwnd, p);
+            }
+        }
+        ShowMaximizeGlyph();
+        Dress();
     }
 
-    // 1. Its look for where it sits: lifted and rounded beside him, flat and square with its inner edge to drag docked.
+    // 1. Its look for where it sits: lifted beside him, flat with its inner edge to drag docked, a plain window on its own.
     void Dress()
     {
         var edge = Docked;
         bool docked = edge is not null;
-        whole.Margin = docked ? new Thickness(0) : new Thickness(Shadow, Shadow, Shadow / 2, Shadow / 2);
-        card.Margin = docked ? new Thickness(0) : new Thickness(0, 0, Shadow / 2, Shadow / 2);
-        drop.Visibility = Shown(!docked);
-        card.CornerRadius = new CornerRadius(docked ? 0 : 10);
-        clip.CornerRadius = new CornerRadius(docked ? 0 : 9);
-        card.BorderThickness = edge switch
+        whole.Margin = docked || Regular ? new Thickness(0) : new Thickness(Shadow, Shadow, Shadow / 2, Shadow / 2);
+        card.Margin = docked || Regular ? new Thickness(0) : new Thickness(0, 0, Shadow / 2, Shadow / 2);
+        drop.Visibility = Shown(!docked && !Regular);
+        card.CornerRadius = new CornerRadius(docked || Regular ? 0 : 10);
+        clip.CornerRadius = new CornerRadius(docked || Regular ? 0 : 9);
+        card.BorderThickness = Regular ? new Thickness(1) : edge switch
         {
             Edge.Left => new Thickness(0, 0, 1, 0),
             Edge.Right => new Thickness(1, 0, 0, 0),
             Edge.Bottom => new Thickness(0, 1, 0, 0),
             _ => new Thickness(1),
         };
+        double column = Regular ? double.PositiveInfinity : Column;
+        listContent.MaxWidth = column;
+        lines.MaxWidth = column;
+        working.MaxWidth = column;
+        input.MaxWidth = column;
+        MinWidth = Regular ? RegularMinWide : 0;
+        MinHeight = Regular ? RegularMinTall : 0;
+        minimize.Visibility = Shown(Regular);
+        maximize.Visibility = Shown(Regular);
         grip.Visibility = Shown(docked);
         grip.Width = edge == Edge.Bottom ? double.NaN : 6;
         grip.Height = edge == Edge.Bottom ? 6 : double.NaN;
@@ -736,7 +868,8 @@ sealed class ChatWindow : Window
         Native.Raise(new WindowInteropHelper(preview).Handle);
     }
 
-    // 2. It shrinks back into him as it fades, then hides. Docked, it only fades, and gives its strip back once gone.
+    // 2. It shrinks back into him as it fades, then hides. Docked or in its own window, it only fades, and gives its strip
+    //    back once gone.
     public void Dismiss()
     {
         face.Hush();
@@ -744,7 +877,7 @@ sealed class ChatWindow : Window
         speaking = null;
         if (!Showing) return;
         closing = true;
-        Animate(0, Docked is null ? 0.96 : 1, 130, EasingMode.EaseIn, () =>
+        Animate(0, Docked is null && !Regular ? 0.96 : 1, 130, EasingMode.EaseIn, () =>
         {
             if (!closing) return;
             closing = false;
@@ -754,24 +887,26 @@ sealed class ChatWindow : Window
         });
     }
 
-    // Out of the side of him it sits on: from a little smaller and clear to whole, quick and easing out.
+    // Out of the side of him it sits on: from a little smaller and clear to whole, quick and easing out. A docked strip
+    // or a window of its own just fades in, since neither grows out of him.
     void Appear()
     {
         bool wasClosing = closing;   // closing, it turns round from wherever it got to
+        bool shrink = Docked is null && !Regular;
         closing = false;
-        whole.RenderTransformOrigin = side switch
+        whole.RenderTransformOrigin = shrink ? side switch
         {
             Side.Above => new Point(0.5, 1),
             Side.Below => new Point(0.5, 0),
             Side.Left => new Point(1, 0.5),
             _ => new Point(0, 0.5),
-        };
+        } : new Point(0.5, 0.5);
         if (!wasClosing)
         {
             whole.BeginAnimation(OpacityProperty, null);
             ScaleBoth(zoom, null);
             whole.Opacity = 0;
-            zoom.ScaleX = Docked is null ? 0.94 : 1;
+            zoom.ScaleX = shrink ? 0.94 : 1;
             zoom.ScaleY = zoom.ScaleX;
         }
         Animate(1, 1, 190, EasingMode.EaseOut);
@@ -789,11 +924,10 @@ sealed class ChatWindow : Window
     }
 
 
-    // 3. Whatever the port is running ends as it starts again, the message waiting here with it.
+    // 3.
     public void Stop()
     {
         stopping = true;
-        Core.Start();
         Dispatcher.BeginInvoke(() =>
         {
             if (Busy) Working("Stopping");
@@ -802,93 +936,125 @@ sealed class ChatWindow : Window
 
     ////////// 4-5. SIGNING IN, AND THE PAGES //////////
 
-    /* 4. Sign in opens onsay.dev with this computer's key filled in, and finishes on its own once the person presses Add
-          there. Its name shows here too, so they know it is theirs, with Cancel. done runs
-          once signed in. centre lines it up for the chat's own page. */
+    /* 4. Email and password signs in, or with a username creates the account, and either adds this computer to it. An
+          instance key made on onsay.dev is the other way in. done runs once signed in. centre lines it up for the chat's
+          own page. */
     public FrameworkElement SignInBox(Action? done = null, bool centre = false)
     {
         var align = centre ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        var code = new TextBlock { FontFamily = Mono, FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Ink };
+        bool creatingAccount = false;
+        bool usingInstanceKey = false;
+        bool working = false;
+
+        var email = new TextBox { FontSize = 14, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+        var password = new PasswordBox { FontSize = 14, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+        var handle = new TextBox { FontSize = 14, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+        var instanceKey = new TextBox { FontSize = 13, FontFamily = Mono, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+        StackPanel Field(string label, UIElement input) => new()
+        {
+            Margin = new Thickness(0, 0, 0, 10),
+            Children = { new TextBlock { Text = label, FontSize = 12, Foreground = Ink3, Margin = new Thickness(0, 0, 0, 4) }, SettingsWindow.Boxed(input) },
+        };
+        var emailField = Field("Email", email);
+        var passwordField = Field("Password", password);
+        var handleField = Field("Username, yours alone on Onsay", handle);
+        var instanceKeyField = Field("Instance key, from onsay.dev", instanceKey);
         var error = Paragraph("", centre);
         error.Foreground = Bad;
-        error.Visibility = Visibility.Collapsed;
-        var cancel = Button("Cancel", Kind.Quiet, () => signing?.Cancel());
-        cancel.HorizontalAlignment = align;
-        var codeShown = new StackPanel
+        error.Margin = new Thickness(0, 0, 0, 10);
+
+        // A username suggested from the email, until the person types their own.
+        bool handleTyped = false;
+        handle.TextChanged += (_, _) => handleTyped |= handle.IsKeyboardFocused;
+        email.LostFocus += async (_, _) =>
         {
-            Visibility = Visibility.Collapsed,
-            HorizontalAlignment = align,
-            Children =
-            {
-                new TextBlock { Text = "This computer", FontSize = 12, Foreground = Ink3, HorizontalAlignment = align },
-                new Border
-                {
-                    Background = Page_,
-                    BorderBrush = Edge_,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(18, 6, 18, 8),
-                    Margin = new Thickness(0, 6, 0, 10),
-                    HorizontalAlignment = align,
-                    Child = code,
-                },
-                Paragraph("Your browser opened on Onsay. Sign in there and press Add this computer.", centre),
-                cancel,
-            },
+            if (!creatingAccount || handleTyped || !email.Text.Contains("@")) return;
+            if (await Account.SuggestHandle(email.Text) is { } suggested && !handleTyped) handle.Text = suggested;
         };
-        Border start = null!;
-        start = Button("Sign in", Kind.Primary, async () =>
+
+        Border submit = null!;
+        Border switchMode = null!;
+        Border switchToKey = null!;
+        void ShowMode()
         {
-            if (signing is not null) return;
-            signing = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            var stop = signing.Token;
-            error.Visibility = Visibility.Collapsed;
-            start.Visibility = Visibility.Collapsed;
-            try
+            emailField.Visibility = Shown(!usingInstanceKey);
+            passwordField.Visibility = Shown(!usingInstanceKey);
+            handleField.Visibility = Shown(!usingInstanceKey && creatingAccount);
+            instanceKeyField.Visibility = Shown(usingInstanceKey);
+            ((TextBlock)submit.Child).Text = usingInstanceKey ? "Use this key" : creatingAccount ? "Create my account" : "Sign in";
+            ((TextBlock)switchMode.Child).Text = creatingAccount ? "I have an account" : "Create an account";
+            switchMode.Visibility = Shown(!usingInstanceKey);
+            ((TextBlock)switchToKey.Child).Text = usingInstanceKey ? "Sign in with email instead" : "Use an instance key instead";
+            error.Visibility = Shown(error.Text.Length > 0);
+        }
+
+        async void SubmitForm()
+        {
+            if (working) return;
+            working = true;
+            error.Text = "";
+            ((TextBlock)submit.Child).Text = "One moment";
+            var problem = usingInstanceKey ? await Account.UseInstanceKey(instanceKey.Text)
+                : creatingAccount ? await Account.SignUp(email.Text, password.Password, handle.Text)
+                : await Account.SignIn(email.Text, password.Password);
+            working = false;
+            if (problem is not null)
             {
-                code.Text = Core.Name;
-                codeShown.Visibility = Visibility.Visible;
-                Native.Open(Core.AddUrl());
-                while ((bool?)Core.Status()["signed_in"] != true) await Task.Delay(2000, stop);
-                Refresh();
-                face.React("greet");
-                done?.Invoke();
+                error.Text = problem;
+                ShowMode();
+                return;
             }
-            catch (OperationCanceledException) { }
-            catch (Exception e)
-            {
-                error.Text = e.Message;
-                error.Visibility = Visibility.Visible;
-            }
-            finally
-            {
-                signing?.Dispose();
-                signing = null;
-                codeShown.Visibility = Visibility.Collapsed;
-                start.Visibility = Visibility.Visible;
-            }
+            password.Clear();
+            ShowMode();
+            Refresh();
+            face.React("greet");
+            done?.Invoke();
+        }
+
+        submit = Button("Sign in", Kind.Primary, SubmitForm);
+        switchMode = Button("Create an account", Kind.Ghost, () =>
+        {
+            creatingAccount = !creatingAccount;
+            error.Text = "";
+            ShowMode();
         });
-        start.HorizontalAlignment = align;
-        return new StackPanel { Children = { start, codeShown, error } };
+        switchToKey = Button("Use an instance key instead", Kind.Ghost, () =>
+        {
+            usingInstanceKey = !usingInstanceKey;
+            error.Text = "";
+            ShowMode();
+        });
+        foreach (var input in new UIElement[] { email, password, handle, instanceKey })
+            input.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter) SubmitForm();
+            };
+        var links = new WrapPanel { HorizontalAlignment = align, Margin = new Thickness(0, 8, 0, 0), Children = { switchMode, switchToKey } };
+        submit.HorizontalAlignment = align;
+        ShowMode();
+        return new StackPanel
+        {
+            MaxWidth = 340,
+            HorizontalAlignment = align,
+            Children = { emailField, passwordField, handleField, instanceKeyField, error, submit, links },
+        };
     }
 
-    // 4. Why it couldn't, or null. The lingo client runs on, for this computer alone.
+    // 4. Always null now: forgetting the key can't fail in a way worth telling.
     public string? SignOut()
     {
-        var why = Core.SignOut();
+        Account.SignOut();
+        string? why = null;
         status = null;
         Clear();
         Refresh();
         return why;
     }
 
-    // 5. A moment it doesn't answer keeps what was known. Not asked while the lingo client isn't running.
-    async void Refresh()
+    // 5.
+    void Refresh()
     {
-        if (refreshing || !Core.Running) return;
-        refreshing = true;
-        status = await Task.Run(Core.Status);
-        refreshing = false;
+        status = Account.Status();
         Page();
     }
 
@@ -930,7 +1096,7 @@ sealed class ChatWindow : Window
         else Add(text);
     }
 
-    /* 6. A new to-do: kept by ToDos.cs in a session of its own, named here so the list shows it at
+    /* 6. A new to-do: kept by TaskList.cs in a session of its own, named here so the list shows it at
           once, following up the one Not quite was pressed on, if any. The list follows it from there. */
     async void Add(string text)
     {
@@ -953,7 +1119,7 @@ sealed class ChatWindow : Window
         List();
     }
 
-    /* 6. Every to-do, as ToDos.cs lists them: drawn again when anything changed, and the open one loaded again once
+    /* 6. Every to-do, as TaskList.cs lists them: drawn again when anything changed, and the open one loaded again once
           its status moves on, unless it is followed already. */
     async void List()
     {
@@ -997,17 +1163,12 @@ sealed class ChatWindow : Window
         var id = $"{item["session"]}";
         var now = $"{item["status"]}";
         var answer = $"{item["text"]}".Trim();
-        var device = $"{item["waiting"]}";
-        var (icon, tint, line) = now switch
-        {
-            "working" => (WorkingIcon, Accent, $"{item["step"] ?? "Working on it"}"),
-            "asking" => (AskingIcon, Accent, "Needs you"),
-            "waiting" => (WaitingIcon, Ink3, device.Length > 0 ? $"Waiting for {device}" : "Waiting to reach Onsay"),
-            _ => (DoneIcon, Good, answer.Split('\n')[0]),
-        };
+        var (icon, tint, line) = now == "working"
+            ? (WorkingIcon, Accent, $"{item["step"] ?? "Working on it"}")
+            : (DoneIcon, Good, answer.Split('\n')[0]);
         var body = new StackPanel();
         body.Children.Add(new TextBlock { Text = $"{item["prompt"]}", FontSize = 13.5, Foreground = Ink, TextTrimming = TextTrimming.CharacterEllipsis });
-        body.Children.Add(new TextBlock { Text = line, FontSize = 12, Foreground = now == "asking" ? Accent : Ink3, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
+        body.Children.Add(new TextBlock { Text = line, FontSize = 12, Foreground = Ink3, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
         var mark = new TextBlock
         {
             Text = icon, FontFamily = Icons, FontSize = 14, Foreground = tint, Margin = new Thickness(0, 2, 10, 0),
@@ -1041,11 +1202,8 @@ sealed class ChatWindow : Window
         if (fixing is not null) box.Focus();
     }
 
-    // 6. A to-do's name by its session, what was asked, for the screens it opened.
-
-    /* 6. One to-do open: its whole conversation as ToDos.cs keeps it, each prompt, then its reply, or the questions
-          it ended with as a card. One working or asking shows what it does as it happens, until it stops and the list
-          loads it again. */
+    /* 6. One to-do open: its whole conversation as TaskList.cs keeps it, each prompt, then its reply. One still working
+          shows what it does as it happens, until it stops and the list loads it again. */
     async void Load(string id)
     {
         Clear();
@@ -1072,18 +1230,11 @@ sealed class ChatWindow : Window
         for (int i = 0; i < turns.Count; i++)
         {
             Yours($"{turns[i]?["prompt"]}");
-            if (turns[i]?["questions"] is JsonArray questions && i == turns.Count - 1 && loaded == "asking") Questions(questions);
-            else if (turns[i]?["questions"] is JsonArray asked) His().Document = Markdown.Render(string.Join("\n\n", asked.Select(q => q is JsonObject o ? $"{o["question"]}" : $"{q}")));
-            else His().Document = Markdown.Render($"{turns[i]?["text"]}");
+            His().Document = Markdown.Render($"{turns[i]?["text"]}");
         }
         if (turns.Count == 0) Yours($"{item?["prompt"]}");
-        if (loaded == "waiting")
-        {
-            var device = $"{item?["waiting"]}";
-            His().Document = Markdown.Render(device.Length > 0 ? $"Waiting for {device}. I'll do it as soon as {device} is on." : "Waiting to reach Onsay. I'll do it as soon as this computer is back online.");
-        }
         chatPage.ScrollToEnd();
-        if (loaded is not ("working" or "asking"))
+        if (loaded != "working")
         {
             watched = -1;
             return;
@@ -1096,12 +1247,9 @@ sealed class ChatWindow : Window
     }
 
     /* 6. What the open to-do's prompt is doing, asked every moment until done is cancelled, it is left, or, untilIdle, it
-          stops running: each new step a line in steps, the newest on the bar, and what it asks a card, answered on the
-          same card. Gives the newest card. */
-    async Task<Border?> Follow(int mine, StepList steps, CancellationToken done, bool untilIdle)
+          stops running: each new step a line in steps, and the newest on the bar. */
+    async Task Follow(int mine, StepList steps, CancellationToken done, bool untilIdle)
     {
-        string? asked = null;
-        Border? card = null;
         while (!done.IsCancellationRequested && mine == chat)
         {
             try
@@ -1110,24 +1258,18 @@ sealed class ChatWindow : Window
                 using var look = To(HttpMethod.Get, $"/sessions/{session}/live");
                 using var res = await Http.SendAsync(look, done);
                 if (JsonNode.Parse(await res.Content.ReadAsStringAsync()) is not JsonObject now || mine != chat) continue;
+                if (now["question"] is JsonObject asking)
+                {
+                    if (openQuestion is null || $"{openQuestion["asked"]}" != $"{asking["asked"]}") Asked(asking);
+                }
+                else if (openQuestion is not null) Answered();
                 if (untilIdle && (bool?)now["running"] != true) break;
                 var got = now["steps"] as JsonArray ?? new();
                 Hear(steps, got);
                 if (got.Count > 0) Working($"{got[^1]?["text"]}");
-                if (now["questions"] is not JsonArray q) asked = null;
-                else if (q.ToJsonString() != asked)
-                {
-                    asked = q.ToJsonString();
-                    card = Questions(q, answers =>
-                    {
-                        var body = new JsonObject { ["answers"] = Strings(answers) };
-                        _ = Http.SendAsync(To(HttpMethod.Post, $"/sessions/{session}/answers", body));
-                    });
-                }
             }
             catch (Exception) { }
         }
-        return card;
     }
 
     // 6. Lines for the steps the app kept that aren't drawn yet.
@@ -1136,11 +1278,14 @@ sealed class ChatWindow : Window
         for (; steps.Heard < all.Count; steps.Heard++) AddStep(steps, $"{all[steps.Heard]?["text"]}", (int?)all[steps.Heard]?["depth"] ?? 0);
     }
 
-    /* 6. A reply to the one open: shown as yours at once, then sent to ToDos.cs, in
-          its session, followed as it runs (Follow). Its answer is his reply, or
-          questions back. */
-    async void Ask(string text)
+    /* 6. A reply to the one open: shown as yours at once, then sent to TaskList.cs, in its session, followed as it runs
+          (Follow). Its answer is his reply. */
+    async void Ask(string text, string? answering = null)
     {
+        // Anything said while a question is showing is the answer to it, whether they clicked a way to answer or typed
+        // their own, so they never have to deal with the question before saying what they actually want.
+        if (openQuestion is not null) answering ??= text;
+        if (answering is not null) Answered();
         int mine = chat;
         waiting = true;
         stopping = false;
@@ -1155,23 +1300,22 @@ sealed class ChatWindow : Window
         int code = 0;
         var steps = Steps();
         using var done = new CancellationTokenSource();
-        Task<Border?>? followed = null;
+        Task? followed = null;
         try
         {
             followed = Follow(mine, steps, done.Token, untilIdle: false);
-            var message = new JsonObject { ["prompt"] = text, ["session"] = session };
-            using var ask = To(HttpMethod.Post, "", message);
+            var message = answering is null ? new JsonObject { ["prompt"] = text, ["session"] = session } : new JsonObject { ["answer"] = answering };
+            using var ask = To(HttpMethod.Post, answering is null ? "" : $"/sessions/{session}/answer", message);
             using var res = await Http.SendAsync(ask);
             code = (int)res.StatusCode;
             answer = JsonNode.Parse(await res.Content.ReadAsStringAsync()) as JsonObject;
         }
         catch (Exception) { }
         done.Cancel();
-        var card = followed is null ? null : await followed;
+        if (followed is not null) await followed;
         if (mine != chat) return;
         waiting = false;
         Working(null);
-        if (card is not null) card.IsEnabled = false;
         // The answer has every step, for those that came while this computer was too busy to say.
         if (answer?["steps"] is JsonArray every) Hear(steps, every);
         var ms = (DateTime.Now - started).TotalMilliseconds;
@@ -1182,18 +1326,14 @@ sealed class ChatWindow : Window
         else
         {
             session = $"{answer!["session"]}";
-            if (answer["questions"] is JsonArray questions) Questions(questions);
-            else if (answer["waiting"] is not null) await Replied(answer["waiting"]!.ToString().Length > 0 ? $"Waiting for {answer["waiting"]}. I'll do it as soon as it's on." : "Waiting to reach Onsay. I'll do it as soon as this computer is back online.", "Waiting", ms);
-            else await Replied($"{answer["text"]}", "Done", ms);
+            await Replied($"{answer["text"]}", "Done", ms);
         }
         // What the list says of it now, so the reply just drawn is never loaded again over itself.
         loaded = "done";
-        if (answer?["questions"] is not null) loaded = "asking";
-        if (answer?["waiting"] is not null) loaded = "waiting";
         List();
     }
 
-    // 6. A request to the to-dos, answered in this app (ToDos.cs Local).
+    // 6. A request to the to-dos, answered in this app (TaskList.cs LocalRequests).
     static HttpRequestMessage To(HttpMethod method, string path, JsonObject? body = null)
     {
         var req = new HttpRequestMessage(method, $"http://todos{path}");
@@ -1287,6 +1427,52 @@ sealed class ChatWindow : Window
     }
 
     // Yours sit right on blue, as you typed it.
+    /* 9. A question Onsay has put to the person, shown under the conversation with a button for each way to answer. It
+          is never in the way: nothing is blocked while it sits there, the box below still takes anything they type
+          instead, and if they leave it alone its own default answers it (TaskList.cs). */
+    void Asked(JsonObject question)
+    {
+        openQuestion = question;
+        var inside = new StackPanel();
+        var words = Selectable(14, Ink);
+        words.Text = $"{question["ask"]}";
+        inside.Children.Add(words);
+        var choices = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        foreach (var option in question["options"] as JsonArray ?? new JsonArray())
+        {
+            var picked = $"{option}";
+            var button = Button(picked, $"{question["default"]}" == picked ? Kind.Primary : Kind.Quiet, () => Ask(picked, answering: picked));
+            button.Margin = new Thickness(0, 0, 8, 0);
+            choices.Children.Add(button);
+        }
+        if (choices.Children.Count > 0) inside.Children.Add(choices);
+        var note = Note($"{question["default"]}" is { Length: > 0 } waiting
+            ? $"Leave it and Onsay carries on with {waiting}. You can also just say what you want."
+            : "Say what you want in the box below.");
+        note.Margin = new Thickness(0, 8, 0, 0);
+        inside.Children.Add(note);
+        questionBlock = new Border
+        {
+            Child = inside,
+            Background = Page_,
+            BorderBrush = Accent,
+            BorderThickness = new Thickness(2, 1, 1, 1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(12, 10, 12, 10),
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        lines.Children.Add(questionBlock);
+        if (following) chatPage.ScrollToEnd();
+    }
+
+    // 9. Gone once it is answered, by a click, by something typed, or by its own default.
+    void Answered()
+    {
+        openQuestion = null;
+        if (questionBlock is not null) lines.Children.Remove(questionBlock);
+        questionBlock = null;
+    }
+
     void Yours(string text)
     {
         var shown = Selectable(14, Ink);
@@ -1330,188 +1516,6 @@ sealed class ChatWindow : Window
         return $"{Math.Round(s)}s";
     }
 
-    // Answers as JSON, for the lingo client or /onsay.
-    static JsonArray Strings(IEnumerable<string> texts) => new(texts.Select(t => (JsonNode?)t).ToArray());
-
-    ////////// 10. QUESTIONS BACK //////////
-
-    /* 10. Each question is text, or {question, why, choices, other, skip}: picked, or typed under Something else, or Skip,
-           which sends Skipped. other and skip false leave those out. Send lights up once
-           every one is answered, and sends them all as the next message in this session, a line each: the question, then
-           its answer. Or, asked while a message runs, to send, its answers in order. Once sent, the card keeps only each
-           question and its answer. Gives the card, in the conversation or into another panel. */
-    Border Questions(JsonArray questions, Action<string[]>? send = null, Panel? into = null)
-    {
-        var asked = questions.Select(q =>
-        {
-            if (q is JsonObject o) return (words: $"{o["question"] ?? o["text"]}", choices: o["choices"] as JsonArray);
-            return (words: $"{q}", choices: null);
-        }).ToList();
-        var answers = new string[asked.Count];
-        var picked = new string[asked.Count];
-        const string Other = "\u0001other";
-        var card = new StackPanel();
-        Border go = null!;
-        void Ready()
-        {
-            bool all = answers.All(a => !string.IsNullOrWhiteSpace(a));
-            go.Opacity = all ? 1 : 0.4;
-            go.IsHitTestVisible = all;
-        }
-        for (int i = 0; i < asked.Count; i++)
-        {
-            int at = i;
-            var label = Label(asked[i].words);
-            label.Margin = new Thickness(0, i == 0 ? 0 : 12, 0, 6);
-            card.Children.Add(label);
-            var q = questions[at] as JsonObject;
-            if (!string.IsNullOrWhiteSpace($"{q?["why"]}"))
-            {
-                card.Children.Add(new TextBlock
-                {
-                    Text = $"{q!["why"]}",
-                    FontSize = 12,
-                    Foreground = Ink2,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 0, 0, 6),
-                });
-            }
-            var options = (asked[i].choices?.Select(c => ($"{c}", $"{c}")) ?? Enumerable.Empty<(string, string)>()).ToList();
-            bool choosing = options.Count > 0;
-            if (choosing && (bool?)q?["other"] != false) options.Add(("Something else", Other));
-            if ((bool?)q?["skip"] != false) options.Add(("Skip", "Skipped"));
-            var typed = new TextBox { BorderThickness = new Thickness(0), FontSize = 13, Background = Brushes.Transparent, Foreground = Ink };
-            typed.TextChanged += (_, _) =>
-            {
-                answers[at] = typed.Text;
-                picked[at] = choosing ? Other : "";
-                Ready();
-            };
-            var typedBox = new Border
-            {
-                BorderBrush = Edge_,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(6, 4, 6, 4),
-                Background = Card,
-                Child = typed,
-                Visibility = Shown(!choosing),
-            };
-            if (options.Count > 0)
-            {
-                card.Children.Add(SetupWindow.Chips(options.ToArray(), () => picked[at] ?? "", v =>
-                {
-                    picked[at] = v;
-                    typedBox.Visibility = Shown(v == Other || (!choosing && v != "Skipped"));
-                    answers[at] = v == Other ? typed.Text : v;
-                    Ready();
-                }));
-            }
-            card.Children.Add(typedBox);
-        }
-        go = Button("Send", Kind.Primary, () =>
-        {
-            if (send is null && Busy) return;
-            var told = asked.Select((q, i) =>
-            {
-                var words = q.words.TrimEnd();
-                bool punctuated = words.EndsWith('?') || words.EndsWith(':');
-                return $"{q.words}{(punctuated ? "" : ":")} {answers[i].Trim()}";
-            }).ToList();
-            card.Children.Clear();
-            foreach (var line in told)
-            {
-                card.Children.Add(new TextBlock
-                {
-                    Text = line,
-                    FontSize = 13,
-                    Foreground = Ink2,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 1, 0, 1),
-                });
-            }
-            if (send is not null) send(answers.Select(a => a.Trim()).ToArray());
-            else Ask(string.Join("\n", told));
-        });
-        go.Margin = new Thickness(0, 14, 0, 0);
-        card.Children.Add(go);
-        Ready();
-        var shown = new Border
-        {
-            Child = card,
-            Background = Page_,
-            BorderBrush = Rule,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14, 12, 14, 14),
-            Margin = new Thickness(0, 2, 24, 12),
-        };
-        (into ?? lines).Children.Add(shown);
-        face.Mood("calm");
-        face.React("answered");
-        return shown;
-    }
-
-    /* 10. Every second, the questions lingos wait on the person for, asked off this thread, since the lingo client answers
-           one request at a time. Asking is also how the lingo client knows someone is here to answer. */
-    public void Poll()
-    {
-        bool asking = false;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        timer.Tick += async (_, _) =>
-        {
-            if (asking) return;
-            asking = true;
-            var all = await Task.Run(() => ToDos.Asks());
-            asking = false;
-            Asked(all.ToList());
-        };
-        timer.Start();
-    }
-
-    /* 10. The questions a lingo waits on the person for (chat.ask), as the lingo client keeps them: each a card here, the
-           chat opening for it, its answers sent back to the lingo client in order. A card whose question is no longer
-           waited for, answered or given up on, is left as it is and can't be sent. Under the list while it shows. */
-    public void Asked(List<JsonNode?> waiting)
-    {
-        var gone = lingoCards.Where(c => !waiting.Any(a => (double?)a?["id"] == c.Key)).ToList();
-        foreach (var (id, card) in gone)
-        {
-            card.IsEnabled = false;
-            lingoCards.Remove(id);
-        }
-        foreach (var a in waiting)
-        {
-            if ((double?)a?["id"] is not { } id || lingoCards.ContainsKey(id) || a["questions"] is not JsonArray questions) continue;
-            if (!Showing) setOpen(true);
-            lingoCards[id] = Questions(questions, answers =>
-            {
-                ToDos.Answer((long)id, null, Strings(answers));
-            }, session is null ? asksPanel : lines);
-            listPage.ScrollToHome();
-            Page();
-        }
-    }
-
-    /* 10. What a lingo says while it works (chat.say), his line in the chat, or a step it shows (chat.step): under the
-           message running, a step further in than Onsay's own, and on the bar, else with the steps that came on their
-           own. Neither opens the chat, so the work never loses the keyboard. While the list shows, what it says is the
-           banner, and its steps are the rows'. */
-    public void Lingo(string kind, string text)
-    {
-        if (session is null)
-        {
-            if (kind == "say") Tell(text);
-            return;
-        }
-        if (kind == "say") _ = Say(text);
-        else
-        {
-            AddStep(stepLists.LastOrDefault(l => l.Ms == 0) ?? Steps(), text, waiting ? 1 : 0);
-            if (waiting) Working(text);
-        }
-        Page();
-    }
 
     ////////// 10. STEPS //////////
 
@@ -1586,8 +1590,6 @@ sealed class ChatWindow : Window
     {
         lines.Children.Clear();
         stepLists.Clear();
-        foreach (var card in lingoCards.Values) (card.Parent as Panel)?.Children.Remove(card);
-        lingoCards.Clear();
         session = null;
         waiting = false;
         chat++;
@@ -1621,7 +1623,7 @@ sealed class ChatWindow : Window
     }
 
     // 12. A small menu under a button, lifted like the card, closed by clicking anywhere else.
-    static Popup Pop(FrameworkElement anchor, UIElement content)
+    static Popup Pop(FrameworkElement anchor, UIElement content, double width = 300)
     {
         // Under the button, its right edge with the button's, so it opens into the card.
         var menu = new Popup
@@ -1631,7 +1633,7 @@ sealed class ChatWindow : Window
             CustomPopupPlacementCallback = (size, target, _) => new[] { new CustomPopupPlacement(new Point(target.Width - size.Width + Shadow / 2, target.Height + 6), PopupPrimaryAxis.Horizontal) },
             StaysOpen = false,
             AllowsTransparency = true,
-            Child = Lifted(new Border { Padding = new Thickness(6), MinWidth = 220, MaxWidth = 300, Child = content }, Shadow / 2),
+            Child = Lifted(new Border { Padding = new Thickness(6), MinWidth = 220, MaxWidth = width, Child = content }, Shadow / 2),
         };
         menu.IsOpen = true;
         return menu;
@@ -1642,7 +1644,7 @@ sealed class ChatWindow : Window
     {
         var rows = new StackPanel();
         var menu = Pop(anchor, rows);
-        // The chat as ToDos.cs keeps it in its session: each message, then his reply or his questions.
+        // The chat as TaskList.cs keeps it in its session: each message, then his reply.
         if (session is not null) rows.Children.Add(Row("Copy chat", "The whole chat, as text", async () =>
         {
             menu.IsOpen = false;
@@ -1650,12 +1652,7 @@ sealed class ChatWindow : Window
             {
                 using var res = await Http.SendAsync(To(HttpMethod.Get, $"/sessions/{session}"));
                 var turns = JsonNode.Parse(await res.Content.ReadAsStringAsync())?["turns"] as JsonArray ?? new();
-                var written = turns.Select(t =>
-                {
-                    var reply = $"{t?["text"]}";
-                    if (t?["questions"] is JsonArray q) reply = string.Join("\n", q.Select(x => x is JsonObject o ? $"{o["question"]}" : $"{x}"));
-                    return $"You: {t?["prompt"]}\n\nOnsay: {reply}";
-                });
+                var written = turns.Select(t => $"You: {t?["prompt"]}\n\nOnsay: {t?["text"]}");
                 Clipboard.SetText(string.Join("\n\n", written));
                 Tell("Copied the chat.");
             }
@@ -1668,9 +1665,9 @@ sealed class ChatWindow : Window
         }));
     }
 
-    /* 12. Where the chat sits, as four small pictures of a screen, the way a browser's developer tools offer theirs: beside
-           him, or docked left, at the bottom or right. The one in use is filled in. Dragging the top bar to a side of the
-           screen does the same, which the line under them says. */
+    /* 12. Where the chat sits, as five small pictures of a screen: beside him, docked left, bottom or right, or in a
+           normal window of its own. The one in use is filled in. Dragging its top bar to a side of the screen still
+           docks it, which the line under them says. */
     void SitMenu(FrameworkElement anchor)
     {
         var tiles = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 2, 4, 0) };
@@ -1682,39 +1679,23 @@ sealed class ChatWindow : Window
                 tiles,
                 new TextBlock
                 {
-                    Text = "Or drag its top bar to a side of your screen. Docked, it keeps that side for itself, so your windows make room.",
+                    Text = "A window of its own stays where you put it and resizes like any other. Docked, it keeps that side for itself, so your windows make room.",
                     FontSize = 11.5, Foreground = Ink3, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 10, 6, 4),
                 },
             },
         };
-        var menu = Pop(anchor, all);
-        foreach (var (edge, name) in new (Edge?, string)[] { (null, "Next to him"), (Edge.Left, "Left"), (Edge.Bottom, "Bottom"), (Edge.Right, "Right") })
+        var menu = Pop(anchor, all, 380);
+
+        Grid Screen(bool on, UIElement part)
         {
-            bool on = edge == Docked;
-            var tint = on ? Accent : Ink4;
             var screen = new Grid { Width = 48, Height = 32 };
             screen.Children.Add(new Border { BorderBrush = on ? Accent : Edge_, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(4) });
-            var part = new Border { Background = tint, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(4) };
-            if (edge == Edge.Left) part.Width = 14;
-            if (edge == Edge.Right) part.Width = 14;
-            if (edge == Edge.Bottom) part.Height = 9;
-            part.HorizontalAlignment = edge switch
-            {
-                Edge.Left => HorizontalAlignment.Left,
-                Edge.Right => HorizontalAlignment.Right,
-                null => HorizontalAlignment.Right,
-                _ => HorizontalAlignment.Stretch,
-            };
-            part.VerticalAlignment = edge is Edge.Bottom or null ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
-            if (edge is null)
-            {
-                // Beside him: a small card, and him under it.
-                part.Width = 12;
-                part.Height = 13;
-                part.Margin = new Thickness(0, 0, 9, 10);
-                screen.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = tint, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 4, 3) });
-            }
             screen.Children.Add(part);
+            return screen;
+        }
+
+        void Tile(string name, bool on, Action click, Grid screen)
+        {
             var tile = new Border
             {
                 Padding = new Thickness(8, 8, 8, 6),
@@ -1735,13 +1716,47 @@ sealed class ChatWindow : Window
             tile.MouseLeftButtonUp += (_, _) =>
             {
                 menu.IsOpen = false;
-                Sit(edge);
+                click();
             };
             tiles.Children.Add(tile);
         }
+
+        foreach (var (edge, name) in new (Edge?, string)[] { (null, "Next to him"), (Edge.Left, "Left"), (Edge.Bottom, "Bottom"), (Edge.Right, "Right") })
+        {
+            bool on = !Regular && settings.Docked == edge;
+            var tint = on ? Accent : Ink4;
+            var part = new Border { Background = tint, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(4) };
+            if (edge == Edge.Left || edge == Edge.Right) part.Width = 14;
+            if (edge == Edge.Bottom) part.Height = 9;
+            part.HorizontalAlignment = edge switch
+            {
+                Edge.Left => HorizontalAlignment.Left,
+                Edge.Right => HorizontalAlignment.Right,
+                null => HorizontalAlignment.Right,
+                _ => HorizontalAlignment.Stretch,
+            };
+            part.VerticalAlignment = edge is Edge.Bottom or null ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+            if (edge is null)
+            {
+                // Beside him: a small card, and him under it.
+                part.Width = 12;
+                part.Height = 13;
+                part.Margin = new Thickness(0, 0, 9, 10);
+            }
+            var screen = Screen(on, part);
+            if (edge is null) screen.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = tint, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 4, 3) });
+            Tile(name, on, () => Layout(edge, regular: false), screen);
+        }
+
+        bool windowOn = Regular;
+        var windowTint = windowOn ? Accent : Ink4;
+        var windowPart = new Grid { Margin = new Thickness(4) };
+        windowPart.Children.Add(new Border { Background = windowTint, CornerRadius = new CornerRadius(1.5) });
+        windowPart.Children.Add(new Border { Background = windowOn ? Card : Sunk, Height = 3, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(1), CornerRadius = new CornerRadius(1.5, 1.5, 0, 0) });
+        Tile("Window", windowOn, () => Layout(settings.Docked, regular: true), Screen(windowOn, windowPart));
     }
 
-    ////////// 13. THE LOOK EVERY WINDOW SHARES //////////
+    ////////// 14. THE LOOK EVERY WINDOW SHARES //////////
 
     // brand.css's tokens, light theme, the website's own. Every window draws with these, through using static
     // Onsay.Desktop.ChatWindow.

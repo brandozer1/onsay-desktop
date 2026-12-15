@@ -1,0 +1,9 @@
+<!-- shell.csproj - the shell ability. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>Shell</AssemblyTitle>
+    <Description>A PowerShell Onsay can type into: every command sent to it from you or Onsay, and everything it prints back. Onsay can run anything you can.</Description>
+  </PropertyGroup>
+
+</Project>

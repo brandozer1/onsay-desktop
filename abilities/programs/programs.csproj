@@ -1,0 +1,15 @@
+<!-- programs.csproj - the programs ability. It reads Windows' kernel tracing, so it needs admin and runs in Onsay's service,
+     with Microsoft's TraceEvent library in its own folder. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>Programs</AssemblyTitle>
+    <Description>Every program started on this computer, from the program that started it, with the exact command it was given, and when each ends. Needs Onsay's service.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="RunsAs" Value="admin" />
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.1.13" />
+  </ItemGroup>
+
+</Project>

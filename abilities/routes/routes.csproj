@@ -1,0 +1,9 @@
+<!-- routes.csproj - the routes ability. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>What Onsay builds</AssemblyTitle>
+    <Description>Small programs Onsay writes and keeps on this computer, so it works something out once and uses it after that.</Description>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,28 @@
+<!-- Directory.Build.props - what every ability's .csproj shares: a small program with no window on .NET Framework 4.8, for
+     Windows 7 SP1 and later, built with Ability.cs. Each .csproj names its ability (AssemblyTitle), says what it records
+     (Description), which Onsay's settings show, and brings any library it alone needs. One that needs admin says
+     <AssemblyMetadata Include="RunsAs" Value="admin" /> and runs in Onsay's service; the rest run in the app, on the
+     person's desktop. Onsay.csproj builds each into abilities\<name>\, a folder that is the whole ability. -->
+<Project>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <RootNamespace>Onsay.Abilities</RootNamespace>
+    <Company>Onsay</Company>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+    <Compile Include="$(MSBuildThisFileDirectory)Ability.cs" />
+  </ItemGroup>
+
+</Project>

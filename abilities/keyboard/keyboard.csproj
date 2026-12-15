@@ -1,0 +1,14 @@
+<!-- keyboard.csproj - the keyboard ability. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>Keyboard</AssemblyTitle>
+    <Description>What you type, and typing for you. A password or secure field is never kept, only that one was typed into.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
+  </ItemGroup>
+
+</Project>

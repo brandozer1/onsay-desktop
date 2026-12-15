@@ -23,29 +23,30 @@ sealed class Settings
     public int? FreeX { get; set; }
     public int? FreeY { get; set; }
 
-    // Use desktop as the list's prompt bar has it: whether a new to-do starts with its work shown (ToDos.cs).
+    // Use desktop as the list's prompt bar has it: whether a new to-do starts with its work shown (Core/TaskList.cs).
     public bool ShowWork { get; set; }
     // Whether setting him up, the window the first open shows (SetupWindow.cs), was finished or skipped. Null until then.
-    // Welcomed is an older version's name for it, read so nobody who finished that is set up again.
     public bool? SetUp { get; set; }
-    public bool? Welcomed
-    {
-        get => null;
-        set
-        {
-            if (value == true) SetUp = true;
-        }
-    }
     // How he looks, picked in that window or Settings, Look. Null is the brand's own look.
     public Onsay.Character.OnsayView.Appearance? Look { get; set; }
     // Whether a message's steps stay open under it once it is answered, rather than folded under one line.
     public bool? ShowSteps { get; set; }
     // Where the chat sits: null beside him, moving with him, or docked along the Left, Right or Bottom of his screen,
     // keeping that strip so windows make room (ChatWindow.Sit). DockSize is the docked chat's width, or height at the
-    // bottom, in DIPs, null for the usual.
+    // bottom, in DIPs, null for the usual. Regular puts it in its own normal window instead.
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public Edge? Docked { get; set; }
     public double? DockSize { get; set; }
+    public bool Regular { get; set; }
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+
+    // Whether Onsay may use this computer at all. Signing in is the yes; this is how it is taken back. All of it or
+    // none of it, never place by place: a question on this screen would stop the person using this computer from their
+    // phone, which is the point of it (Bus/Bus.cs).
+    public bool MayUse { get; set; } = true;
 
     // His folder, %AppData%\Onsay. A test sets ONSAY_DATA to a folder of its own before he starts, so it never touches the
     // person's.

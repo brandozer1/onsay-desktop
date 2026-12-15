@@ -1,4 +1,4 @@
-<!-- Onsay.csproj - the Windows app's build: a WPF program, with Onsay's port for Node (port/) beside it. -->
+<!-- Onsay.csproj - Onsay for Windows: a WPF program on .NET Framework 4.8, for Windows 7 SP1 and later, 32 and 64 bit. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -7,7 +7,7 @@
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
     <!-- What a release makes is never a part of the build. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);publish/**;Releases/**;port/node_modules/.package-lock.json</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish/**;abilities/**;service/**</DefaultItemExcludes>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <UseWPF>true</UseWPF>
@@ -30,6 +30,7 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Security" />
+    <Reference Include="System.Windows.Forms" />
   </ItemGroup>
 
   <!-- The brand's fonts, the website's own: Gabarito for headings, IBM Plex Sans and Mono, as Onsay Sans and Mono, for
@@ -38,9 +39,23 @@
     <Resource Include="fonts\*.ttf" />
   </ItemGroup>
 
-  <!-- Onsay's port for Node, installed with npm install in port/, beside the app, run by Node (src/Core/Core.cs). -->
+  <!-- The abilities, each its own program in abilities/ (src/Abilities/AbilityHost.cs), built into abilities\<name>\ beside Onsay.exe,
+       and again beside a published one, and Onsay's service (service/) beside Onsay.exe itself. Restored on their own
+       first, since a build can't use what the same call restored. -->
   <ItemGroup>
-    <None Include="port\**" CopyToOutputDirectory="PreserveNewest" />
+    <AbilityProject Include="abilities\*\*.csproj" />
+    <ServiceProject Include="service\OnsayService.csproj" />
   </ItemGroup>
+  <Target Name="BuildAbilities" AfterTargets="Build">
+    <MSBuild Projects="@(AbilityProject);@(ServiceProject)" Targets="Restore" Properties="RestoringAbilities=true" />
+    <MSBuild Projects="%(AbilityProject.Identity)" Targets="Build" Properties="Configuration=$(Configuration);OutDir=$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(OutDir)))abilities\%(AbilityProject.Filename)\" />
+    <MSBuild Projects="@(ServiceProject)" Targets="Build" Properties="Configuration=$(Configuration);OutDir=$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(OutDir)))" />
+  </Target>
+  <Target Name="PublishAbilities" AfterTargets="Publish">
+    <MSBuild Projects="@(AbilityProject);@(ServiceProject)" Targets="Restore" Properties="RestoringAbilities=true" />
+    <MSBuild Projects="%(AbilityProject.Identity)" Targets="Build" Properties="Configuration=$(Configuration);OutDir=$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(PublishDir)))abilities\%(AbilityProject.Filename)\" />
+    <MSBuild Projects="@(ServiceProject)" Targets="Build" Properties="Configuration=$(Configuration);OutDir=$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(PublishDir)))" />
+  </Target>
+
 
 </Project>

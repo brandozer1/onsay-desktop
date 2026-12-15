@@ -1,9 +1,9 @@
 // SetupWindow.cs - setting Onsay up, the first time he opens after installing: he says hello, you pick how he looks and
-// where to find him, read what is sent to Onsay, pick his AI, and sign in. Onsay stands on the left and says each step out
+// where to find him, read what is sent to Onsay, and sign in. Onsay stands on the left and says each step out
 // loud, the step on the right.
 //
 // 1. Open(settings, chat, done)    shows it, and done runs once it is finished or skipped
-// 2. Welcome, Look, Find, Sent, Ai, SignIn   the steps
+// 2. Welcome, Look, Find, Sent, SignIn   the steps
 // 3. LookPicker(settings, changed) his colour, face and surface, live. Also his look in Settings
 // 4. Go(step)                      moves to a step, sliding it in, and he says its line
 // 5. Step, Swatch, Chips           the pieces the steps are made of, beside the ones every window shares (ChatWindow.cs)
@@ -26,7 +26,7 @@ sealed class SetupWindow : Window
     // The colours he comes in: the brand's, then a few that suit most desktops. His surfaces are OnsayView's.
     static readonly string[] Palette = { Brand, "#3B82F6", "#12A594", "#F97316", "#E5484D", "#D946EF", "#12131C", "#FFDE59" };
     static readonly (string Value, string Name)[] Faces = { ("#FFFFFF", "Light"), ("#12131C", "Dark") };
-    static readonly (string Value, string Name)[] Surfaces = OnsayView.Materials.Keys.Select(k => (k, Core.Title(k))).ToArray();
+    static readonly (string Value, string Name)[] Surfaces = OnsayView.Materials.Keys.Select(k => (k, char.ToUpper(k[0]) + k.Substring(1))).ToArray();
 
     ////////// STATE //////////
 
@@ -52,7 +52,7 @@ sealed class SetupWindow : Window
         this.settings = settings;
         this.chat = chat;
         this.done = done;
-        steps = new Func<UIElement>[] { Welcome, Look, Find, Sent, Ai, SignIn };
+        steps = new Func<UIElement>[] { Welcome, Look, Find, Sent, SignIn };
         Title = "Set up Onsay";
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -177,19 +177,12 @@ sealed class SetupWindow : Window
         return Step("Make him yours", "Pick his colour, his face and his surface. He changes as you pick.", LookPicker(settings, () => him.React("yes")));
     }
 
-    // 2. Shortcuts are only for a copy that was installed, since a built one has nowhere fixed to point them.
+    // 2.
     UIElement Find()
     {
         Line("Where should I be?");
         Actions(Button("Back", Kind.Quiet, () => Go(1)), Button("Next", Kind.Primary, () => Go(3)));
         var list = new StackPanel();
-        if (Updates.Installed)
-        {
-            bool onDesktop = Updates.Shortcut(Updates.Place.Desktop);
-            bool inStart = Updates.Shortcut(Updates.Place.StartMenu);
-            list.Children.Add(Switch("A shortcut on your desktop", "Open his chat from your desktop.", onDesktop, on => Updates.Shortcut(Updates.Place.Desktop, on)));
-            list.Children.Add(Switch("In the Start menu", "Find him by typing Onsay in Start.", inStart, on => Updates.Shortcut(Updates.Place.StartMenu, on)));
-        }
         list.Children.Add(Switch("Start with Windows", "He appears on your taskbar when you sign in.", Startup.IsOn, Startup.Set));
         return Step("Where to find him", "He always sits on your taskbar. Click him to chat, or drag him anywhere you like.", list);
     }
@@ -199,25 +192,15 @@ sealed class SetupWindow : Window
     {
         Line("Here's what I send.");
         Actions(Button("Back", Kind.Quiet, () => Go(2)), Button("Agree and continue", Kind.Primary, () => Go(4)));
-        return Step("What is sent to Onsay", "To answer you, this computer sends Onsay what you ask for, with the chat before it, and what your apps ask Onsay as they run. " +
-            "Your files, passwords and screen stay here unless you ask him to send something.",
-            Note("Everything sent is kept in a log you can read any time, under Advanced."));
-    }
-
-    /* 2. His AI: Onsay's own, free for 30 days from his first message with no card, and what the one subscription after it
-          gives. */
-    UIElement Ai()
-    {
-        Line("I think with Onsay AI.");
-        Actions(Button("Back", Kind.Quiet, () => Go(3)), Button("Next", Kind.Primary, () => Go(5)));
-        return Step("His AI", "Free for your first 30 days, with no card. After that, one subscription keeps his AI on all your devices.",
-            Note("Code just by asking, get work done from anywhere, and put him on all your devices."));
+        return Step("What is sent to Onsay", "To answer you, this computer sends Onsay what you ask, with the task before it. " +
+            "Abilities you turn on in Settings, like the clipboard or a folder, send everything they record. Nothing else leaves this computer.",
+            Note("Every ability starts off. You choose which ones Onsay has, and can turn any of them off again."));
     }
 
     // 2. Signed in, here or before, it is the last word: all set.
     UIElement SignIn()
     {
-        var status = Core.Status();
+        var status = Account.Status();
         if ((bool?)status["signed_in"] == true)
         {
             Line("All set. Click me any time.");
@@ -227,9 +210,9 @@ sealed class SetupWindow : Window
             return Step("You're all set", $"{who} He's on your taskbar now: click him any time to open his chat.", new Border());
         }
         Line("Let's sign you in.");
-        Actions(Button("Back", Kind.Quiet, () => Go(4)), Button("Skip for now", Kind.Quiet, Finish));
-        return Step("Sign in", "Adding this computer to your account gives it its own name on Onsay, like laptop.yourname, so he can answer you in the chat, and turns on Onsay's AI.",
-            chat.SignInBox(() => Go(5)));
+        Actions(Button("Back", Kind.Quiet, () => Go(3)), Button("Skip for now", Kind.Quiet, Finish));
+        return Step("Sign in", "Signing in adds this computer to your account with its own name, like laptop.yourname, so he can answer you here.",
+            chat.SignInBox(() => Go(4)));
     }
 
     ////////// 3. HIS LOOK //////////

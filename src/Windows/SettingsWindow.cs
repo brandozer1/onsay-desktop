@@ -2,14 +2,16 @@
 // the right. One window at a time, above his chat, and every change takes effect as it is made.
 //
 // 1. Open(settings, chat, page)   shows it, or brings the one already open to the front, on the page named
-// 2. Settings    the account, starting with Windows, his look, updates and removing Onsay
-// 3. Advanced    this computer's key, its folders, and the logs to read
-// 4. Pieces      Section, a heading; Item, a row; Boxed, an input in its border; Lines, a log's newest lines
-using System.IO;
+// 2. Account                      signed in as whom and this computer's name, or signing in, and signing out
+// 3. Allowed                      the places Onsay may act on, each with a way to take it back
+// 4. WhatItSees                   what this computer wrote down lately and whether it reached Onsay, kept up to date
+// 5. Look, ThisComputer           his look, starting with Windows, and quitting
+// 6. Pieces                       Section, a heading; Item, a row; Boxed, an input in its border
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Onsay.Hosting;
 using static Onsay.Desktop.ChatWindow;
 
 namespace Onsay.Desktop;
@@ -28,7 +30,7 @@ sealed class SettingsWindow : Window
     readonly List<(string Name, Func<UIElement> Build, Border Row)> pages = new();
 
     // 1.
-    public static void Open(Settings settings, ChatWindow chat, string page = "Settings")
+    public static void Open(Settings settings, ChatWindow chat, string page = "Account")
     {
         if (open is null)
         {
@@ -37,9 +39,11 @@ sealed class SettingsWindow : Window
             open.Show();
         }
         if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
-        open.Go(page);
+        open.Go(pageNames.Contains(page) ? page : "Account");
         open.Activate();
     }
+
+    static readonly string[] pageNames = { "Account", "Onsay can use", "What it sees", "Look", "This computer" };
 
     SettingsWindow(Settings settings, ChatWindow chat)
     {
@@ -56,8 +60,11 @@ sealed class SettingsWindow : Window
         Background = Card;
         Resources.MergedDictionaries.Add(Thin);
 
-        Add("Settings", General);
-        Add("Advanced", Advanced);
+        Add("Account", AccountPage);
+        Add("Onsay can use", AllowedPage);
+        Add("What it sees", WhatItSeesPage);
+        Add("Look", LookPage);
+        Add("This computer", ThisComputerPage);
         var side = new Border
         {
             Background = Page_,
@@ -71,27 +78,19 @@ sealed class SettingsWindow : Window
         {
             if (e.Key == Key.Escape) Close();
         };
-
-        // The wheel scrolls the page wherever the pointer is, over a text box too, which would otherwise keep it. A box that
-        // scrolls on its own, like a log, scrolls first, and the page once it reaches its end.
-        page.PreviewMouseWheel += (_, e) =>
+        Account.Changed += RebuildCurrentPage;
+        AbilityHost.Changed += RefillSoon;
+        Closed += (_, _) =>
         {
-            bool up = e.Delta > 0;
-            var under = e.OriginalSource as DependencyObject;
-            while (under is not null && under != page)
-            {
-                if (under is ScrollViewer inner && inner.ScrollableHeight > 0)
-                {
-                    if (up && inner.VerticalOffset > 0) return;
-                    if (!up && inner.VerticalOffset < inner.ScrollableHeight) return;
-                }
-                if (under is Visual) under = VisualTreeHelper.GetParent(under);
-                else under = LogicalTreeHelper.GetParent(under);
-            }
-            page.ScrollToVerticalOffset(page.VerticalOffset - e.Delta / 3.0);
-            e.Handled = true;
+            Account.Changed -= RebuildCurrentPage;
+            AbilityHost.Changed -= RefillSoon;
         };
     }
+
+    void RebuildCurrentPage() => Dispatcher.BeginInvoke(() =>
+    {
+        if (pages.FirstOrDefault(entry => entry.Row.Tag is true) is { Name: { } current }) Go(current);
+    });
 
     void Add(string name, Func<UIElement> build)
     {
@@ -119,195 +118,180 @@ sealed class SettingsWindow : Window
     // Built afresh each time it's picked, so it always shows what is true now.
     void Go(string name)
     {
-        foreach (var (n, build, row) in pages)
+        foreach (var (pageName, build, row) in pages)
         {
-            bool on = n == name;
-            row.Tag = on ? true : null;
-            row.Background = on ? BlueSoft : Brushes.Transparent;
-            ((TextBlock)row.Child).FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
-            if (on) page.Content = build();
+            bool isCurrent = pageName == name;
+            row.Tag = isCurrent ? true : null;
+            row.Background = isCurrent ? BlueSoft : Brushes.Transparent;
+            ((TextBlock)row.Child).FontWeight = isCurrent ? FontWeights.SemiBold : FontWeights.Normal;
+            if (isCurrent) page.Content = build();
         }
         page.ScrollToTop();
     }
 
-    // A page: its title, with a button at its end when given, and one line on what it is for.
-    static StackPanel Page(string title, string about, UIElement? end = null)
+    // A page: its title and one line on what it is for.
+    static StackPanel Page(string title, string about)
     {
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-        if (end is not null) head.Children.Add(Right(end));
-        head.Children.Add(new TextBlock
-        {
-            Text = title,
-            FontFamily = Display,
-            FontSize = 24,
-            FontWeight = FontWeights.Bold,
-            Foreground = Ink,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
         var line = Paragraph(about);
         line.Margin = new Thickness(0, 0, 0, 10);
-        return new StackPanel { MaxWidth = 600, HorizontalAlignment = HorizontalAlignment.Left, Children = { head, line } };
+        return new StackPanel
+        {
+            MaxWidth = 600,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Children =
+            {
+                new TextBlock { Text = title, FontFamily = Display, FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Ink, Margin = new Thickness(0, 0, 0, 4) },
+                line,
+            },
+        };
     }
 
-    const string Helper = "Onsay's helper on this computer isn't answering right now. Try again in a moment.";
-
-    ////////// 2. SETTINGS //////////
+    ////////// 2. ACCOUNT //////////
 
     // 2.
-    UIElement General()
+    UIElement AccountPage()
     {
-        var p = Page("Settings", "Your account, how he looks, and Onsay on this computer.");
-
-        // As Core.cs says: whether Onsay knows this computer, and its name there.
-        p.Children.Add(Section("Your account"));
-        var status = Core.Status();
-        if ((bool?)status["signed_in"] != true)
+        var p = Page("Account", "Who this computer belongs to on Onsay.");
+        if (Account.Identity is not { } known)
         {
-            p.Children.Add(Paragraph("Not signed in. Add this computer to your account so he can answer you in the chat, and so your other devices can reach this one."));
-            p.Children.Add(chat.SignInBox(() => Go("Settings")));
-        }
-        else
-        {
-            var said = Note("");
-            var signOut = Button("Sign out", Kind.Quiet, () =>
-            {
-                var problem = chat.SignOut();
-                if (problem is not null) said.Text = problem;
-                else Go("Settings");
-            });
-            p.Children.Add(Item($"Signed in as {status["handle"]}", $"This computer is {status["device"]}.", signOut));
-            p.Children.Add(said);
-        }
-
-        p.Children.Add(Section("On this computer"));
-        p.Children.Add(Item("Start Onsay with Windows", "He appears on your taskbar when you sign in to Windows.", Toggle(Startup.IsOn, Startup.Set)));
-        p.Children.Add(Item("Quit Onsay", "Closing him puts him by the clock and leaves Onsay running, so your devices can still use this computer. Quitting stops it until you open Onsay again.", Button("Quit", Kind.Quiet, () => Application.Current.MainWindow?.Close())));
-
-        // The same picker as setting him up, with him beside it. He on the taskbar changes too.
-        p.Children.Add(Section("His look"));
-        var preview = new Character.OnsayView
-        {
-            Width = 80,
-            Height = 80,
-            Margin = new Thickness(0, 12, 28, 0),
-            VerticalAlignment = VerticalAlignment.Top,
-        };
-        p.Children.Add(new DockPanel { Children = { preview, SetupWindow.LookPicker(settings, () => preview.React("yes")) } });
-
-        p.Children.Add(Section("Updates"));
-        if (!Updates.Installed)
-        {
-            p.Children.Add(Item($"Version {Core.Version}", "Built on this computer, so this copy doesn't update itself."));
+            p.Children.Add(Paragraph("Not signed in. Sign in, or create an account, so he can answer you here and your other devices can reach this computer."));
+            p.Children.Add(new Border { Height = 12 });
+            p.Children.Add(chat.SignInBox(() => Go("Account")));
             return p;
         }
-        // Update now checks at once and, with a newer version, puts it in and starts him again on it; else it says why not.
-        var came = Note("");
-        Border? update = null;
-        update = Button("Update now", Kind.Quiet, async () =>
+        var connection = Link.Connected ? "Connected to Onsay now." : "Not connected right now. He keeps trying by himself.";
+        p.Children.Add(Item($"Signed in as {known.Handle}", $"This computer is {known.Device}. {connection}", Button("Sign out", Kind.Quiet, () =>
         {
-            var label = (TextBlock)update!.Child;
-            if (label.Text == "Checking...") return;
-            label.Text = "Checking...";
-            came.Text = await Updates.Now();
-            label.Text = "Update now";
-        });
-        p.Children.Add(Item($"Version {Core.Version}", "Updates by itself: a newer version downloads quietly and goes in while he isn't busy. Update now gets it straight away and starts him again.", update));
-        p.Children.Add(came);
-        p.Children.Add(Section("Remove Onsay"));
-        p.Children.Add(Item("Uninstall Onsay", "Takes the app, its shortcuts and its startup off this computer, and asks whether your settings and chats go too.", Button("Uninstall", Kind.Danger, () =>
+            chat.SignOut();
+            Go("Account");
+        })));
+        p.Children.Add(Item("Use an instance key instead", "Replace this computer's key with one made on onsay.dev.", Button("Sign out to change", Kind.Quiet, () =>
         {
-            Updates.Uninstall();
-            Application.Current.Shutdown();
+            chat.SignOut();
+            Go("Account");
         })));
         return p;
     }
 
-    ////////// 3. ADVANCED //////////
+    ////////// 3. WHAT ONSAY CAN USE //////////
 
-    /* 3. Everything underneath, a row each in plain labels: this device's key, the folders, and the logs, each read in
-          place: requests.log, every call in and out, which is what the port sends Onsay, sealed, and port.log, what it
-          says while it works. */
-    UIElement Advanced()
+    /* 3. One switch, not a list. Everything Onsay watches here is built in and always on, and it may use all of this
+          computer or none of it: a question on this screen would stop the person using this computer from their phone,
+          which is the point of it. Alt+Shift+O stops whatever is running without turning anything off (Bus/Bus.cs). */
+    UIElement AllowedPage()
     {
-        var p = Page("Advanced", "How Onsay works underneath, for anyone who wants to look. Nothing here needs changing for him to work.");
-        void Hint(string text)
+        var p = Page("Onsay can use", "Whether Onsay may use this computer, and what it can reach while it may.");
+        p.Children.Add(Item("Let Onsay use this computer", "Everything on it: what you type, your mouse, your clipboard, the shell, and anything Onsay writes for itself. Off, nothing on this computer answers Onsay, and it says so instead.", Toggle(settings.MayUse, isOn =>
         {
-            var n = Note(text);
-            n.Margin = new Thickness(0, 0, 0, 4);
-            n.Foreground = Ink2;
-            p.Children.Add(n);
-        }
-
-        // A row with View, which opens the text read under it, newest first, with Copy and Open the file.
-        void Log(string title, string under, Func<string> read, string? file = null)
-        {
-            var box = new Border
-            {
-                Visibility = Visibility.Collapsed,
-                Background = Page_,
-                BorderBrush = Rule,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Margin = new Thickness(0, 6, 0, 10),
-            };
-            Border view = null!;
-            view = Button("View", Kind.Quiet, () =>
-            {
-                bool showing = box.Visibility != Visibility.Visible;
-                box.Visibility = Shown(showing);
-                ((TextBlock)view.Child).Text = showing ? "Hide" : "View";
-                if (!showing) return;
-
-                var got = read();
-                var text = Selectable(11.5, Ink2);
-                text.FontFamily = Mono;
-                text.Text = got.Length > 0 ? got : "Nothing yet.";
-                var copy = Button("Copy", Kind.Quiet, () => Clipboard.SetText(text.Text));
-                var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 12), Children = { copy } };
-                if (file is not null && File.Exists(file))
-                {
-                    var openFile = Button("Open the file", Kind.Quiet, () => Native.Open(file));
-                    openFile.Margin = new Thickness(8, 0, 0, 0);
-                    bar.Children.Add(openFile);
-                }
-                var scroll = new ScrollViewer
-                {
-                    MaxHeight = 320,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Padding = new Thickness(12, 10, 12, 10),
-                    Content = text,
-                };
-                box.Child = new StackPanel { Children = { scroll, bar } };
-            });
-            p.Children.Add(Item(title, under, view));
-            p.Children.Add(box);
-        }
-
-        p.Children.Add(Section("Keys"));
-        var copied = Note("");
-        var key = $"{Core.Status()["key"]}";
-        p.Children.Add(Item("This computer's key", "Proves a request really came from here. Its private half never leaves this computer.", Button("Copy", Kind.Quiet, () =>
-        {
-            Clipboard.SetText(key);
-            copied.Text = "Copied this computer's key.";
+            settings.MayUse = isOn;
+            settings.Save();
         })));
-        p.Children.Add(copied);
-
-        p.Children.Add(Section("Folders"));
-        p.Children.Add(Item("Onsay's folder", "Everything he keeps on this computer.", Button("Open", Kind.Quiet, () => Native.Open(Settings.Folder))));
-        p.Children.Add(Item("Who else may use this computer", "policy.json in the port's folder: which routes others may use, like { \"/notes\": [\"james\"] }. With none, only you.", Button("Open", Kind.Quiet, () => Native.Open(Core.Home))));
-
-        p.Children.Add(Section("Logs"));
-        Hint("Newest first, exactly as written.");
-        var requests = Path.Combine(Core.Home, "requests.log");
-        Log("Every request", "Everything asked of this computer and everything it asked, the way the port writes it down. This is what it sends Onsay, sealed so only Onsay can read it.", () => string.Join("\n", Lines(requests, 500)), requests);
-        Log("The port's log", "What the port says while it works, and any errors.", () => string.Join("\n", Lines(Core.Log, 500)), Core.Log);
+        p.Children.Add(Item("Stop whatever it is doing", "Alt+Shift+O, any time. It starts again the next time you send Onsay something, with nothing turned off.", null));
+        p.Children.Add(Section("What it can reach"));
+        foreach (var ability in AbilityHost.Installed()) p.Children.Add(Item(ability.Title, ability.Description, null));
         return p;
     }
 
-    ////////// 4. PIECES //////////
+    ////////// 4. WHAT IT SEES //////////
 
-    // 4. A heading over a few rows.
+    static readonly TimeSpan RefillAfter = TimeSpan.FromSeconds(0.5);
+    Action? refill;
+    int isRefillQueued;
+
+    /* 4. Everything the abilities wrote down lately, newest first, and what became of each one: this is how the person
+          tells whether what happens on this computer is reaching Onsay at all. Refilled in place while it is the page
+          showing, so reading it doesn't jump back to the top. */
+    UIElement WhatItSeesPage()
+    {
+        var p = Page("What it sees", $"Everything this computer wrote down lately, newest first, and whether Onsay has it. They go up as soon as an ability's batch fills, and every {AbilityHost.SendEvery.TotalSeconds:0} seconds whatever is waiting goes anyway.");
+        var live = new StackPanel();
+        p.Children.Add(live);
+        void Fill()
+        {
+            live.Children.Clear();
+            var waiting = AbilityHost.WaitingCount;
+            var sent = AbilityHost.LastSentAt is { } sentAt ? $"Last went up at {sentAt:HH:mm:ss}." : "Nothing has gone up yet.";
+            var connection = Link.Connected ? "Connected to Onsay." : "Not connected, so they wait here.";
+            var refused = Link.LastRefusal is { } reason ? $" Onsay refused the last send: {reason}" : "";
+            live.Children.Add(Item($"{waiting} waiting to go up", $"{sent} {connection}{refused}", Button("Send now", Kind.Quiet, async () => await AbilityHost.SendNow())));
+            live.Children.Add(Item("Say what this computer can do", $"Every place here tells Onsay what to send it: the abilities, the chat and the rest. It happens on its own every {AbilityHost.IntroduceEvery.TotalHours:0} hours, and this says it all again now.", Button("Say it again", Kind.Quiet, () => AbilityHost.IntroduceEverything())));
+            var task = "Everything this computer writes down is filed under the place it happened at.";
+            live.Children.Add(Item("The task you are in", task));
+            live.Children.Add(Section("Watching now"));
+            foreach (var ability in AbilityHost.Installed())
+            {
+                var running = AbilityHost.IsRunning(ability.Name) ? "Watching."
+                    : ability.RunsAs == RunsAs.Admin && !AbilityHost.IsServiceConnected ? "Waiting for Onsay's service, which it needs to watch at all. Install Onsay again if it never comes."
+                    : AbilityHost.IsStopped ? "Stopped. It starts again the next time you send Onsay something."
+                    : "Not running. Onsay tries again in a few seconds.";
+                live.Children.Add(Item(ability.Title, running));
+            }
+            var written = AbilityHost.Written();
+            live.Children.Add(Section(written.Count == 0 ? "Nothing written down yet" : $"Written down ({written.Count})"));
+            for (var index = written.Count - 1; index >= 0; index--)
+            {
+                var one = written[index];
+                var about = $"{one.WrittenAt:HH:mm:ss} · {one.AbilityName} · {StateWords(one.State)}";
+                live.Children.Add(Item($"{PlaceName(one.From)} to {PlaceName(one.To)}", one.Data.Length == 0 ? about : about + "\n" + one.Data));
+            }
+        }
+        Fill();
+        refill = () =>
+        {
+            if (page.Content == p) Fill();
+        };
+        return p;
+    }
+
+    // 4. No place at all is this computer itself, the way the log reads it.
+    static string PlaceName(string place) => place.Length == 0 ? "this computer" : place;
+
+    // 4.
+    static string StateWords(WrittenState state) => state switch
+    {
+        WrittenState.Waiting => "waiting",
+        WrittenState.Sent => "Onsay has it",
+        WrittenState.NotTaken => "Onsay didn't take it",
+        _ => "not signed in, so it stayed here",
+    };
+
+    /* 4. Every keystroke this computer writes down lands here, from whichever thread wrote it, so a refill is queued at
+          most once every RefillAfter and the rest cost nothing. */
+    void RefillSoon()
+    {
+        if (System.Threading.Interlocked.Exchange(ref isRefillQueued, 1) == 1) return;
+        Dispatcher.BeginInvoke(async () =>
+        {
+            await Task.Delay(RefillAfter);
+            isRefillQueued = 0;
+            refill?.Invoke();
+        });
+    }
+
+    ////////// 5. LOOK AND THIS COMPUTER //////////
+
+    // 5. The same picker as setting him up, with him beside it. He on the taskbar changes too.
+    UIElement LookPage()
+    {
+        var p = Page("Look", "His colour, his face and his surface.");
+        var preview = new Character.OnsayView { Width = 80, Height = 80, Margin = new Thickness(0, 12, 28, 0), VerticalAlignment = VerticalAlignment.Top };
+        p.Children.Add(new DockPanel { Children = { preview, SetupWindow.LookPicker(settings, () => preview.React("yes")) } });
+        return p;
+    }
+
+    // 5.
+    UIElement ThisComputerPage()
+    {
+        var p = Page("This computer", "Onsay on this computer.");
+        p.Children.Add(Item("Start Onsay with Windows", "He appears on your taskbar when you sign in to Windows.", Toggle(Startup.IsOn, Startup.Set)));
+        p.Children.Add(Item($"Version {typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3)}", null));
+        p.Children.Add(Item("Quit Onsay", "Closing him puts him by the clock and leaves Onsay running, so your other devices can still reach this computer. Quitting stops it until you open Onsay again.", Button("Quit", Kind.Quiet, () => Application.Current.MainWindow?.Close())));
+        return p;
+    }
+
+    ////////// 6. PIECES //////////
+
+    // 6. A heading over a few rows.
     static TextBlock Section(string text)
     {
         var heading = Label(text);
@@ -318,7 +302,7 @@ sealed class SettingsWindow : Window
         return heading;
     }
 
-    /* 7. A row: a title, a quieter line under it, cut short past two lines, and a button, a switch or a dot at its
+    /* 6. A row: a title, a quieter line under it, cut short past two lines, and a button, a switch or a dot at its
           end. With click, the whole row is a button that lights up under the pointer. */
     static Border Item(string title, string? under, FrameworkElement? end = null, Action? click = null)
     {
@@ -364,7 +348,7 @@ sealed class SettingsWindow : Window
         return b;
     }
 
-    // 4. A text box or password box in its border. Also setting him up's key field.
+    // 6. A text box or password box in its border. Also setting him up's key field.
     internal static Border Boxed(UIElement input) => new()
     {
         BorderBrush = Edge_,
@@ -374,17 +358,4 @@ sealed class SettingsWindow : Window
         Background = Card,
         Child = input,
     };
-
-    // 4. A log's newest lines, newest first, read while the program may still be writing it. None when there is no file yet.
-    static IEnumerable<string> Lines(string path, int newest)
-    {
-        var lines = new List<string>();
-        try
-        {
-            using var read = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-            for (string? line; (line = read.ReadLine()) is not null;) lines.Add(line);
-        }
-        catch (IOException) { }
-        return Enumerable.Reverse(lines).Take(newest);
-    }
 }

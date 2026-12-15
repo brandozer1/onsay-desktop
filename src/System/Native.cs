@@ -4,22 +4,24 @@
 //    ScaleAt(p)                 the scaling of the monitor nearest a point, like 1.5 for 150%
 // 2. SomethingFullscreen()      a game, film or presentation has the whole screen
 // 3. Place(hwnd, p, size)       moves a window, and sizes it when size is given, without activating it
-// 4. Raise(hwnd)                above every other always on top window, without taking focus
-// 5. PlaceTogether(moves)       several windows moved in one go, so they never draw apart
-// 6. Hide/ShowSystemCursor()    Windows' own cursor hidden while his rides on the real mouse, and given back
-// 7. Bare(window)               borderless, transparent, always on top, off screen and out of the taskbar
-// 8. ClickThrough(window)       never clicked or activated, for a window that is only a picture. Returns its handle
-// 9. Open(target)               a file, folder or link in its default app
-// 10. WebLink(target)           the address as a Uri when it is a web or mail link, or null
-// 11. EndsWithThis(process)     a program that ends when this app does, however this app ends. What it starts goes on
-// 12. Reserve(hwnd, edge, want)  keeps a strip of the screen for a window, the way the taskbar does, so other windows
+// 4. Restore(hwnd)              brings a minimized window back to what it was
+// 5. Raise(hwnd)                above every other always on top window, without taking focus
+// 6. PlaceTogether(moves)       several windows moved in one go, so they never draw apart
+// 7. Hide/ShowSystemCursor()    Windows' own cursor hidden while his rides on the real mouse, and given back
+// 8. Bare(window)               borderless, transparent, always on top, off screen and out of the taskbar
+// 9. WindowMode(window, normal, caption) his companion card, or a regular resizable window in the taskbar
+// 10. ClickThrough(window)      never clicked or activated, for a window that is only a picture. Returns its handle
+// 11. Open(target)              a file, folder or link in its default app
+// 12. WebLink(target)           the address as a Uri when it is a web or mail link, or null
+// 13. Reserve(hwnd, edge, want) keeps a strip of the screen for a window, the way the taskbar does, so other windows
 //                               make room for it. Gives the strip Windows agreed to. Unreserve(hwnd) gives it back
-// 13. Tray(hwnd, on, tip)       his face in the notification area, or taken out. Clicks come to hwnd as TrayClicked
+// 14. Tray(hwnd, on, tip)       his face in the notification area, or taken out. Clicks come to hwnd as TrayClicked
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shell;
 
 namespace Onsay.Desktop;
 
@@ -107,6 +109,7 @@ static class Native
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr hwnd, int index, int value);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
@@ -163,9 +166,12 @@ static class Native
     }
 
     // 4.
-    public static void Raise(IntPtr hwnd) => SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    public static void Restore(IntPtr hwnd) => ShowWindow(hwnd, 9);   // SW_RESTORE
 
     // 5.
+    public static void Raise(IntPtr hwnd) => SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+    // 6.
     public static void PlaceTogether(params (IntPtr hwnd, POINT p)[] moves)
     {
         var batch = BeginDeferWindowPos(moves.Length);
@@ -176,7 +182,7 @@ static class Native
         if (batch != IntPtr.Zero) EndDeferWindowPos(batch);
     }
 
-    // 6. Every shape of Windows' cursor swapped for an empty one, and back to the user's own scheme.
+    // 7. Every shape of Windows' cursor swapped for an empty one, and back to the user's own scheme.
     static readonly uint[] Cursors = { 32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651 };
     public static void HideSystemCursor()
     {
@@ -187,7 +193,7 @@ static class Native
     }
     public static void ShowSystemCursor() => SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);   // SPI_SETCURSORS
 
-    // 7.
+    // 8.
     public static void Bare(Window w)
     {
         w.WindowStyle = WindowStyle.None;
@@ -200,7 +206,35 @@ static class Native
         w.Left = w.Top = -10000;
     }
 
-    // 8.
+    // 9. A regular window keeps the card's own top bar and gets Windows' resizing and taskbar. His companion card does
+    //    not. WindowChrome gives the resize border and makes the header act as the caption, with no second title bar.
+    //    Transparency stays as Bare set it, since Windows cannot change it once the window has a handle.
+    public static void WindowMode(Window w, bool regular, double captionHeight = 0)
+    {
+        if (regular)
+        {
+            w.ResizeMode = ResizeMode.CanResize;
+            w.ShowInTaskbar = true;
+            w.Topmost = false;
+            WindowChrome.SetWindowChrome(w, new WindowChrome
+            {
+                CaptionHeight = captionHeight,
+                ResizeBorderThickness = new Thickness(6),
+                CornerRadius = new CornerRadius(0),
+                GlassFrameThickness = new Thickness(0),
+                UseAeroCaptionButtons = false,
+            });
+        }
+        else
+        {
+            WindowChrome.SetWindowChrome(w, null);
+            w.ResizeMode = ResizeMode.NoResize;
+            w.ShowInTaskbar = false;
+            w.Topmost = true;
+        }
+    }
+
+    // 10.
     public static IntPtr ClickThrough(Window w)
     {
         w.ShowActivated = false;
@@ -211,53 +245,15 @@ static class Native
         return hwnd;
     }
 
-    // 9.
+    // 11.
     public static void Open(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
 
-    // 10. Only these open from a reply: anything else stays words.
+    // 12. Only these open from a reply: anything else stays words.
     public static Uri? WebLink(string target)
     {
         if (!Uri.TryCreate(target, UriKind.Absolute, out var uri)) return null;
         return uri.Scheme is "http" or "https" or "mailto" ? uri : null;
     }
-
-    // 11. A job Windows closes when this app ends, even by a crash, ending what is in it. Silent breakaway keeps out what
-    // that program starts, so a browser or app opened for the person stays open.
-    static readonly IntPtr EndingJob = CreateJobObject(IntPtr.Zero, null);
-
-    public static void EndsWithThis(Process process)
-    {
-        var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-        limits.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
-        SetInformationJobObject(EndingJob, JobObjectExtendedLimitInformation, ref limits, (uint)Marshal.SizeOf(limits));
-        AssignProcessToJobObject(EndingJob, process.Handle);
-    }
-
-    const int JobObjectExtendedLimitInformation = 9;
-    const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
-    const uint JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x1000;
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-    {
-        public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
-        public uint LimitFlags;
-        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
-        public uint ActiveProcessLimit;
-        public UIntPtr Affinity;
-        public uint PriorityClass, SchedulingClass;
-        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
-        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    static extern IntPtr CreateJobObject(IntPtr attributes, string? name);
-
-    [DllImport("kernel32.dll")]
-    static extern bool SetInformationJobObject(IntPtr job, int kind, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint size);
-
-    [DllImport("kernel32.dll")]
-    static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 
     ////////// 12. A STRIP OF THE SCREEN //////////
 
@@ -303,7 +299,7 @@ static class Native
         return data.rc;
     }
 
-    // 12.
+    // 13.
     public static void Unreserve(IntPtr hwnd)
     {
         if (Reserved is null) return;
@@ -344,7 +340,7 @@ static class Native
     public static readonly uint TrayCreated = RegisterWindowMessage("TaskbarCreated");
     static IntPtr face;
 
-    // 13. His face is the app's own icon, at the small size.
+    // 14. His face is the app's own icon, at the small size.
     public static void Tray(IntPtr hwnd, bool on, string tip)
     {
         if (face == IntPtr.Zero && Compat.ProcessPath is { } exe)

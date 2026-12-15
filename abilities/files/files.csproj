@@ -1,0 +1,9 @@
+<!-- files.csproj - the files ability. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>Files</AssemblyTitle>
+    <Description>Files Onsay reads and writes for you, and changes in any folder you have it watch.</Description>
+  </PropertyGroup>
+
+</Project>

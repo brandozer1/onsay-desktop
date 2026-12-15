@@ -1,0 +1,9 @@
+<!-- net.csproj - the net ability. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>The network</AssemblyTitle>
+    <Description>Requests Onsay makes from this computer, to things only this computer can reach.</Description>
+  </PropertyGroup>
+
+</Project>

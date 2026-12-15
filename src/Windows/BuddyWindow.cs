@@ -3,7 +3,7 @@
 // 1. SetOpen(on, focus)              the one place the chat opens or closes. He turns round so his back X closes it
 // 2. Park(dropped, slide)            home: where he was dropped off the bar, or onto the bar nearest where he was dropped
 // 3. MoveTo(p, slide)                jumps or slides him there
-// 4. Put(p)                          puts him there now, and the chat with him in the same move
+// 4. Put(p)                          puts him there now, and the chat with him too when it follows him
 // 5. OnPress / OnDrag / OnRelease    a click opens or closes the chat, a drag carries him
 // 6. Look()                          he follows the cursor, or his own pointer while it shows, and dozes when still
 // 7. StepAside(on), Away(on)         hides while something is fullscreen, or while closed, and comes back
@@ -13,6 +13,7 @@
 // 10. Arrive()                       the moment sign in is done, he pops up out of the taskbar with a burst, as he dives
 //                                    into the screen on the web page (website/src/pages/Connect.jsx)
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -52,7 +53,7 @@ sealed class BuddyWindow : Window
     bool open;       // the chat is open
     bool asleep;     // dozing, the cursor having been still
     bool aside;      // hidden while something is fullscreen
-    bool away;       // closed: hidden until Onsay is opened again, while the lingo client keeps running
+    bool away;       // closed: hidden until Onsay is opened again, while Onsay keeps running
 
     // Being held or dragged.
     bool pressed;
@@ -68,7 +69,8 @@ sealed class BuddyWindow : Window
     Spring? slideY;
     double slideLast;
 
-    // Following his own pointer.
+    // His own pointer on the screen, while he uses the mouse or keyboard.
+    HandWindow? hand;
 
     // Watching the cursor.
     POINT seen;
@@ -83,7 +85,10 @@ sealed class BuddyWindow : Window
         Width = Height = Box;
         lift.Child = him;
         Content = new Grid { Children = { burst, lift } };
-        Core.SignedIn += () => Dispatcher.BeginInvoke(Arrive);
+        Account.Changed += () =>
+        {
+            if (Account.Identity is not null) Dispatcher.BeginInvoke(Arrive);
+        };
         chat = new ChatWindow(settings, Toggle, this);
 
         SourceInitialized += (_, _) =>
@@ -92,13 +97,18 @@ sealed class BuddyWindow : Window
             SetWindowLong(hwnd, GWL_EXSTYLE, GetWindowLong(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
             HwndSource.FromHwnd(hwnd).AddHook(WndProc);
             // The hook swallows the key on its own thread. The hotkey is there in case it cannot hook.
-            StopKey.Start(chat.Stop);
+            StopKey.Start(() =>
+            {
+                chat.Stop();
+                AbilityHost.Stop();
+            });
             RegisterHotKey(hwnd, StopHotKey, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'O');
         };
         Loaded += (_, _) =>
         {
             ShowSystemCursor();   // in case the app last ended while his pointer had Windows' own hidden
             Park(dropped: false);
+            Bus.Watch(OnActed);
             Every(TimeSpan.FromMilliseconds(33), () =>
             {
                 Look();
@@ -107,8 +117,9 @@ sealed class BuddyWindow : Window
             him.React("greet");
             // The first time, he is set up, and then the chat opens.
             if (settings.SetUp != true) Later(() => SetupWindow.Open(settings, chat, () => Toggle(true)));
-            chat.Poll();   // a lingo's questions for the person, in the chat
-            Updates.Start(chat.Idle);
+            Bus.Watch(TaskList.Hear);
+            Link.Start();
+            AbilityHost.Apply(settings);
         };
         DpiChanged += (_, _) =>
         {
@@ -117,7 +128,7 @@ sealed class BuddyWindow : Window
         Closed += (_, _) =>
         {
             Tray(hwnd, false, "");
-            Core.Stop();
+            Link.Stop();
             Application.Current.Shutdown();
         };
 
@@ -289,7 +300,7 @@ sealed class BuddyWindow : Window
     // 4. He and the chat move in one go, so the chat never draws a frame behind him. Docked, the chat stays where it is.
     internal void Put(POINT p)
     {
-        if (!open || chat.Docked is not null)
+        if (!open || !chat.FollowsHim)
         {
             Native.Place(hwnd, p);
             return;
@@ -349,7 +360,12 @@ sealed class BuddyWindow : Window
         if (IsMouseCaptured) ReleaseMouseCapture();
         if (!dragging)
         {
-            if (clicked) Toggle(!open);
+            // A normal window is a window you focus, not a card he closes. His click brings it forward.
+            if (clicked)
+            {
+                if (chat.Regular && open) chat.FocusWindow();
+                else Toggle(!open || chat.Minimized);
+            }
             return;
         }
         dragging = false;
@@ -359,12 +375,96 @@ sealed class BuddyWindow : Window
         if (open) Raise(hwnd);
     }
 
+    // Onsay acting on this computer: an event to its mouse or keyboard place (from Onsay, never the person). His pointer
+    // follows it, gliding and clicking, while the person's real mouse is left alone. The mouse ability does the real
+    // clicking; this is only the picture of it, so it reads the same rich moves the ability does.
+    Task OnActed(Heard heard)
+    {
+        // Only what Onsay is about to do, never a record of what the person did: his pointer should not follow their hand.
+        if (heard.Seen) return Task.CompletedTask;
+        var isMouse = heard.Place == "mouse";
+        var isKeyboard = heard.Place == "keyboard";
+        if (!isMouse && !isKeyboard) return Task.CompletedTask;
+        JsonObject? action = null;
+        try { action = heard.Fields; }
+        catch (Exception) { }
+        Dispatcher.BeginInvoke(async () =>
+        {
+            hand ??= new HandWindow();
+            if (isKeyboard) { hand.Type(); return; }
+            if (action is not null) await ShowMouse(action);
+        });
+        return Task.CompletedTask;
+    }
+
+    // Mirrors the mouse ability's control schema (desktop/abilities/mouse/Mouse.cs) as a glide and a click.
+    async Task ShowMouse(JsonObject action)
+    {
+        if (hand is null) return;
+        var move = action["move"] as JsonObject;
+        var drag = action["drag"] as JsonObject;
+        var ms = (int?)(action["ms"] ?? move?["ms"] ?? drag?["ms"]) ?? 0;
+        var curve = $"{action["curve"] ?? move?["curve"] ?? drag?["curve"] ?? ""}";
+        var explicitBend = (double?)(action["bend"] ?? move?["bend"] ?? drag?["bend"]);
+
+        if (action["path"] is JsonArray path)
+        {
+            foreach (var step in path)
+                if (PointOf($"{step}") is { } point) await hand.GlideTo(point.X, point.Y, ms > 0 ? ms : 260, Bend(curve, explicitBend, 60));
+            return;
+        }
+        if (drag is not null)
+        {
+            if (PointOf($"{drag["from"]}") is { } from) await hand.GlideTo(from.X, from.Y, 180, 0);
+            if (PointOf($"{drag["to"]}") is { } target) await hand.GlideTo(target.X, target.Y, GlideMs(ms, target), Bend(curve, explicitBend, 50));
+            hand.Press(1);
+            return;
+        }
+        var destination = PointOf($"{move?["to"] ?? action["to"] ?? action["at"]}");
+        if (By($"{move?["by"]}") is { } delta) destination = new POINT(hand.At.X + delta.X, hand.At.Y + delta.Y);
+        if (destination is { } where) await hand.GlideTo(where.X, where.Y, GlideMs(ms, where), Bend(curve, explicitBend, 0));
+        if (action["click"] is not null || action["double"] is not null) hand.Press(action["double"] is not null ? 2 : 1);
+    }
+
+    static POINT? PointOf(string text)
+    {
+        if (text.Split(',') is [var sx, var sy] && int.TryParse(sx.Trim(), out var x) && int.TryParse(sy.Trim(), out var y)) return new POINT(x, y);
+        return null;
+    }
+
+    static POINT? By(string text) => PointOf(text);
+
+    // No duration given: one that looks natural for the distance, 150 to 900 ms.
+    int GlideMs(int ms, POINT to)
+    {
+        if (ms > 0) return Math.Min(ms, 2500);
+        var distance = hand is null ? 0 : Math.Sqrt(Math.Pow(to.X - hand.At.X, 2) + Math.Pow(to.Y - hand.At.Y, 2));
+        return (int)Math.Min(900, Math.Max(150, distance * 1.1));
+    }
+
+    // "straight" is a straight line; "human", "arc" or nothing curved, bowed more over a longer move.
+    static double Bend(string curve, double? explicitBend, double pathDefault)
+    {
+        if (explicitBend is { } given) return given;
+        if (curve.Equals("straight", StringComparison.OrdinalIgnoreCase)) return 0;
+        return pathDefault > 0 ? pathDefault : 40;
+    }
+
     ////////// 6-7. WATCHING //////////
 
-    // 6. Read from the system, so it works across the whole screen.
+    // 6. Read from the system, so it works across the whole screen. While his own pointer shows, he watches that
+    //    instead, so he looks at what he is doing.
     void Look()
     {
         if (aside || away || pressed) return;
+        if (hand is { Awake: true } showing)
+        {
+            var mine = Rect();
+            him.Watch(new Point((showing.At.X - (mine.Left + mine.Width / 2.0)) / Scale, (showing.At.Y - (mine.Top + mine.Height / 2.0)) / Scale));
+            movedAt = DateTime.Now;
+            asleep = false;
+            return;
+        }
         GetCursorPos(out var c);
         if (c.X == seen.X && c.Y == seen.Y)
         {
@@ -396,8 +496,8 @@ sealed class BuddyWindow : Window
         if (!away) Hidden(on);
     }
 
-    // 7. Closed, he goes to the notification area until clicked there, or Onsay is opened again (Program.cs), and the
-    //    lingo client keeps running, so your devices and apps can still use this computer. Quit stops it all.
+    // 7. Closed, he goes to the notification area until clicked there, or Onsay is opened again (Program.cs), and
+    //    Onsay keeps running, so your devices and apps can still use this computer. Quit stops it all.
     internal void Away(bool on)
     {
         if (on == away) return;

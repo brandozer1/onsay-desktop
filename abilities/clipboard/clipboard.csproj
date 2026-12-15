@@ -1,0 +1,9 @@
+<!-- clipboard.csproj - the clipboard ability. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>Clipboard</AssemblyTitle>
+    <Description>Everything you copy, text, files and pictures, and the app you copied it from.</Description>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,9 @@
+<!-- mouse.csproj - the mouse ability, with Onsay's own on-screen cursor. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>Mouse</AssemblyTitle>
+    <Description>Where the mouse goes and clicks, and Onsay's own cursor for acting without touching your real one.</Description>
+  </PropertyGroup>
+
+</Project>

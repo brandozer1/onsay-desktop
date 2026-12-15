@@ -1,5 +1,5 @@
-// Ed25519.cs - Ed25519 signatures (RFC 8032), which .NET Framework 4.8 lacks: how the app signs what it sends the floor,
-// and checks what the floor sends it. A port of TweetNaCl's (tweetnacl.cr.yp.to, public domain), kept as plain as it was.
+// Ed25519.cs - Ed25519 signatures (RFC 8032), which .NET Framework 4.8 lacks: how this computer signs what it sends
+// Onsay with its key. A port of TweetNaCl's (tweetnacl.cr.yp.to, public domain), kept as plain as it was.
 //
 // 1. Key(seed)                  the public key of a 32-byte private seed
 // 2. Sign(seed, message)        a 64-byte signature

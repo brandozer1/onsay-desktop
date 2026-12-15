@@ -1,0 +1,9 @@
+<!-- work.csproj - the work ability. Everything else it is built with is in ../Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyTitle>Work</AssemblyTitle>
+    <Description>Keeping at a goal on this computer: the goals sent here, every step taken to meet them, and how each one ended. Onsay is asked what to do next whenever there is a choice to make.</Description>
+  </PropertyGroup>
+
+</Project>
