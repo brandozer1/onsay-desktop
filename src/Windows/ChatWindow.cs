@@ -696,6 +696,7 @@ sealed class ChatWindow : Window
         settings.Save();
         Native.WindowMode(this, regular, Header);
         Background = regular ? Brushes.White : Brushes.Transparent;
+        him.Alongside(!regular);
         Hook();
         WindowState = WindowState.Normal;
         pinned = null;

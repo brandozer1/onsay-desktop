@@ -107,6 +107,7 @@ sealed class BuddyWindow : Window
         Loaded += (_, _) =>
         {
             ShowSystemCursor();   // in case the app last ended while his pointer had Windows' own hidden
+            if (chat.Regular) Hide();   // a plain window does not need him on screen
             Park(dropped: false);
             Bus.Watch(OnActed);
             Every(TimeSpan.FromMilliseconds(33), () =>
@@ -115,8 +116,10 @@ sealed class BuddyWindow : Window
             });
             Every(TimeSpan.FromSeconds(1.5), () => StepAside(SomethingFullscreen()));
             him.React("greet");
-            // The first time, he is set up, and then the chat opens.
+            // The first time, he is set up, and then the chat opens. A regular window opens straight away
+            // since there is no him to click.
             if (settings.SetUp != true) Later(() => SetupWindow.Open(settings, chat, () => Toggle(true)));
+            else if (chat.Regular) Later(() => Toggle(true));
             Bus.Watch(TaskList.Hear);
             Link.Start();
             AbilityHost.Apply(settings);
@@ -194,8 +197,11 @@ sealed class BuddyWindow : Window
     void SetOpen(bool on, bool focus = true)
     {
         open = on;
-        him.Turn(on);
-        him.Express(on ? "neutral" : "happy");
+        if (!chat.Regular)
+        {
+            him.Turn(on);
+            him.Express(on ? "neutral" : "happy");
+        }
         if (on) FollowChat(focus);
         else chat.Dismiss();
     }
@@ -205,7 +211,7 @@ sealed class BuddyWindow : Window
     {
         var r = Rect();
         chat.Open(r.Inset(Pad), MonitorAt(r.Center, MONITOR_DEFAULTTONEAREST), focus);
-        Raise(hwnd);
+        if (!chat.Regular) Raise(hwnd);
     }
 
     ////////// 2-4. WHERE HE SITS //////////
@@ -518,6 +524,14 @@ sealed class BuddyWindow : Window
         else Show();
     }
 
+    // 7. The regular window is a plain desktop window: he stays out of the way while it is open, and comes back
+    //    when the chat sits beside him again. The chat itself stays open across the switch.
+    internal void Alongside(bool visible)
+    {
+        if (visible) { if (!away && !aside) Show(); }
+        else { if (IsVisible) Hide(); }
+    }
+
     ////////// 8. MENU //////////
 
     ContextMenu BuildMenu(bool tray = false)
@@ -572,7 +586,7 @@ sealed class BuddyWindow : Window
     // 10. A beat under the bar, then up past his place and down with a bounce, and a burst where he came through.
     void Arrive()
     {
-        if (away || aside || hwnd == IntPtr.Zero) return;
+        if (away || aside || chat.Regular || hwnd == IntPtr.Zero) return;
         var rise = new TranslateTransform(0, Box);
         lift.RenderTransform = rise;
         var up = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(950) };
