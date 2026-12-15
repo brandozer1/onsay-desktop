@@ -227,7 +227,7 @@ sealed class ChatWindow : Window
         this.settings = settings;
         this.setOpen = setOpen;
         this.him = him;
-        Native.Bare(this);
+        Native.Bare(this, settings.Regular);
         Native.WindowMode(this, settings.Regular, Header);
         Title = "Onsay";
         Width = Wide + Shadow * 2;
@@ -695,6 +695,7 @@ sealed class ChatWindow : Window
         settings.Docked = edge;
         settings.Save();
         Native.WindowMode(this, regular, Header);
+        Background = regular ? Brushes.White : Brushes.Transparent;
         Hook();
         WindowState = WindowState.Normal;
         pinned = null;

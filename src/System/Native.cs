@@ -8,7 +8,8 @@
 // 5. Raise(hwnd)                above every other always on top window, without taking focus
 // 6. PlaceTogether(moves)       several windows moved in one go, so they never draw apart
 // 7. Hide/ShowSystemCursor()    Windows' own cursor hidden while his rides on the real mouse, and given back
-// 8. Bare(window)               borderless, transparent, always on top, off screen and out of the taskbar
+// 8. Bare(window, regular)     borderless, transparent companion, or an opaque regular window: off screen, never in the
+//                               taskbar, and not layered when it sits in its own normal window, so Windows manages it
 // 9. WindowMode(window, normal, caption) his companion card, or a regular resizable window in the taskbar
 // 10. ClickThrough(window)      never clicked or activated, for a window that is only a picture. Returns its handle
 // 11. Open(target)              a file, folder or link in its default app
@@ -194,21 +195,20 @@ static class Native
     public static void ShowSystemCursor() => SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);   // SPI_SETCURSORS
 
     // 8.
-    public static void Bare(Window w)
+    public static void Bare(Window w, bool regular = false)
     {
         w.WindowStyle = WindowStyle.None;
-        w.AllowsTransparency = true;
-        w.Background = Brushes.Transparent;
+        w.AllowsTransparency = !regular;
+        w.Background = regular ? Brushes.White : Brushes.Transparent;
         w.ResizeMode = ResizeMode.NoResize;
         w.ShowInTaskbar = false;
-        w.Topmost = true;
+        w.Topmost = !regular;
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         w.Left = w.Top = -10000;
     }
 
     // 9. A regular window keeps the card's own top bar and gets Windows' resizing and taskbar. His companion card does
     //    not. WindowChrome gives the resize border and makes the header act as the caption, with no second title bar.
-    //    Transparency stays as Bare set it, since Windows cannot change it once the window has a handle.
     public static void WindowMode(Window w, bool regular, double captionHeight = 0)
     {
         if (regular)
